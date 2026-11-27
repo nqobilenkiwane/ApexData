@@ -4,14 +4,14 @@ const CONFIG = {
   // Replace with your Paystack / Yoco payment link once live
   checkoutUrl: '#pricing',
   // Replace with your Free WhatsApp group invite link
-  freeWhatsappUrl: 'https://chat.whatsapp.com/REPLACE_WITH_INVITE_CODE',
+  freeWhatsappUrl: 'https://chat.whatsapp.com/KMKDXbe5204ID6SC3UzHrd',
   // Optional: paste a YouTube embed URL (e.g., 'https://www.youtube.com/embed/YOUR_VIDEO_ID')
   walkthroughVideoUrl: '',
   socials: {
     youtube: 'https://www.youtube.com/@TheUniversityOfForex',
     tiktok: 'https://www.tiktok.com/@theuniversityofforex',
     instagram: 'https://www.instagram.com/universityofforex.official',
-    x: 'https://x.com'
+    x: 'https://x.com/TheUniOfForex'
   }
 };
 
