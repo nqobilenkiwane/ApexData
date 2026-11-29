@@ -73,7 +73,7 @@ function LandingPage({ onMemberLogin }) {
               rel="noreferrer"
               style={styles.primaryCta}
             >
-              Claim Founding Access — R499 / Quarter
+              Claim Founding Access — R499 / Month
             </a>
             <a
               href={CONFIG.freeWhatsappUrl}
@@ -249,7 +249,7 @@ function LandingPage({ onMemberLogin }) {
             <div style={styles.tierLabel}>FULL TERMINAL + VIP DESK</div>
             <div style={styles.priceRow}>
               <span style={styles.priceAmount}>R499</span>
-              <span style={styles.pricePeriod}>/ quarter (~R166/mo)</span>
+              <span style={styles.pricePeriod}>/ month </span>
             </div>
             <p style={styles.tierDesc}>
               Full 24/7 access to the live ApexData terminal plus direct access to our private Premium WhatsApp desk.
