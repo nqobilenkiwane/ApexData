@@ -510,16 +510,16 @@ function App() {
             </div>
           </div>
         ) : (
-          /* RECENT SHIFTS PAGE */
+            /* RECENT SHIFTS PAGE */
           <div style={styles.shiftsContainer}>
             <div style={styles.cardHeader}>
               <h2 style={styles.cardTitle}>RECENT MACRO SHIFTS</h2>
-              <span style={{ color: '#888888', fontSize: '0.85rem' }}>Latest Economic Data Releases</span>
+              <span style={{ color: '#888888', fontSize: '0.85rem' }}>This Week&apos;s Economic Releases</span>
             </div>
 
             {shifts.length === 0 ? (
               <div style={styles.emptyShifts}>
-                No recent shifts logged yet. Once the daily Apify sync detects a new economic print, the before/after breakdown will appear here.
+                No macro shifts recorded yet this week. New US economic releases will appear here as they print.
               </div>
             ) : (
               <div style={styles.tableWrapper}>
