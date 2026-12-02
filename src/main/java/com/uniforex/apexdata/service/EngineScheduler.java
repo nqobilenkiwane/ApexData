@@ -6,10 +6,8 @@ import com.uniforex.apexdata.model.MetricCategory;
 import com.uniforex.apexdata.model.dto.DashboardSummaryResponse;
 import com.uniforex.apexdata.model.entity.CalendarEventEntity;
 import com.uniforex.apexdata.model.entity.HistoricalScoreEntity;
-import com.uniforex.apexdata.model.entity.MetricShiftEntity;
 import com.uniforex.apexdata.repository.CalendarEventRepository;
 import com.uniforex.apexdata.repository.HistoricalScoreRepository;
-import com.uniforex.apexdata.repository.MetricShiftRepository;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -19,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
@@ -26,7 +25,6 @@ public class EngineScheduler {
 
     private final CalendarEventRepository calendarRepo;
     private final HistoricalScoreRepository historyRepo;
-    private final MetricShiftRepository shiftRepo;
     private final DashboardStateService stateService;
 
     private final CftcService cftcService;
@@ -43,7 +41,6 @@ public class EngineScheduler {
     public EngineScheduler(
             CalendarEventRepository calendarRepo,
             HistoricalScoreRepository historyRepo,
-            MetricShiftRepository shiftRepo,
             DashboardStateService stateService,
             CftcService cftcService,
             TechnicalService technicalService,
@@ -53,7 +50,6 @@ public class EngineScheduler {
 
         this.calendarRepo = calendarRepo;
         this.historyRepo = historyRepo;
-        this.shiftRepo = shiftRepo;
         this.stateService = stateService;
         this.cftcService = cftcService;
         this.technicalService = technicalService;
@@ -73,7 +69,7 @@ public class EngineScheduler {
         }
     }
 
-    // Runs once every day(MON-FRI) at 9:30 PM SAST , catching all US morning data + FOMC
+    // Runs once every day (MON-FRI) at 9:30 PM SAST, catching all US morning data + FOMC
     @Scheduled(cron = "0 30 21 ? * MON-FRI", zone = "Africa/Johannesburg")
     public void executeCalendarCycle() {
         System.out.println("\n[SYSTEM] Executing Daily Calendar Poll...");
@@ -90,31 +86,19 @@ public class EngineScheduler {
                         ));
 
                 List<CalendarEventEntity> eventsToSave = new ArrayList<>();
-                List<MetricShiftEntity> shiftsToSave = new ArrayList<>();
 
                 for (MarketMetric incoming : liveCalendarEvents) {
                     CalendarEventEntity existing = existingMap.get(incoming.name());
 
                     if (existing == null) {
-                        // Brand new metric
                         eventsToSave.add(new CalendarEventEntity(
                                 incoming.name(), incoming.actualValue(), incoming.forecastValue(), incoming.category()
                         ));
                     } else {
-                        boolean actualChanged = Double.compare(existing.getActualValue(), incoming.actualValue()) != 0;
-                        boolean estimateChanged = Double.compare(existing.getEstimateValue(), incoming.forecastValue()) != 0;
+                        boolean actualChanged = !Objects.equals(existing.getActualValue(), incoming.actualValue());
+                        boolean estimateChanged = !Objects.equals(existing.getEstimateValue(), incoming.forecastValue());
 
-                        if (actualChanged) {
-                            shiftsToSave.add(new MetricShiftEntity(
-                                    incoming.name(),
-                                    incoming.category().name(),
-                                    existing.getActualValue(),
-                                    incoming.actualValue(),
-                                    incoming.forecastValue()
-                            ));
-                        }
-
-                        // Only overwrite in DB if a value actually changed, preserving accurate last_updated dates
+                        // Only overwrite in DB if a value actually changed; Postgres trigger logs shifts automatically
                         if (actualChanged || estimateChanged) {
                             eventsToSave.add(new CalendarEventEntity(
                                     incoming.name(), incoming.actualValue(), incoming.forecastValue(), incoming.category()
@@ -125,11 +109,7 @@ public class EngineScheduler {
 
                 if (!eventsToSave.isEmpty()) {
                     calendarRepo.saveAll(eventsToSave);
-                    System.out.println("[SYSTEM] Updated " + eventsToSave.size() + " calendar metrics.");
-                }
-                if (!shiftsToSave.isEmpty()) {
-                    shiftRepo.saveAll(shiftsToSave);
-                    System.out.println("[SYSTEM] Logged " + shiftsToSave.size() + " new macro shifts.");
+                    System.out.println("[SYSTEM] Updated " + eventsToSave.size() + " calendar metrics (shifts logged via DB trigger).");
                 }
             }
 
@@ -169,7 +149,6 @@ public class EngineScheduler {
     }
 
     private synchronized void rebuildAndScoreState(boolean recordHistoricalSnapshot) {
-        // 1. Load historical calendar state safely (now preserving lastUpdated!)
         Map<String, MarketMetric> persistedState = calendarRepo.findAll().stream()
                 .collect(Collectors.toMap(
                         CalendarEventEntity::getMetricName,
@@ -184,15 +163,12 @@ public class EngineScheduler {
                         (existing, replacement) -> replacement
                 ));
 
-        // 2. Combine Calendar + CFTC + Yields
         List<MarketMetric> combinedMetrics = new ArrayList<>(persistedState.values());
         combinedMetrics.addAll(cachedInstitutionalMetrics);
         combinedMetrics.addAll(cachedYieldMetrics);
 
-        // 3. Base Score Engine Pass (Scores Calendar, CFTC, and Yields)
         List<MarketMetric> scoredMetrics = new ArrayList<>(engine.applyScores(combinedMetrics));
 
-        // 4. Score Technical Momentum
         if (cachedTechData != null && cachedTechData.currentPrice() > 0) {
             int techScore = engine.scoreTechnicals(
                     cachedTechData.currentPrice(),
@@ -212,18 +188,15 @@ public class EngineScheduler {
         String overallBias = engine.getOverallBiasLabel(totalScore);
         Map<MetricCategory, Integer> categoryScores = engine.calculateCategoryScores(scoredMetrics);
 
-        // 5. Conditional Ledger Write (prevents table bloat)
         if (recordHistoricalSnapshot) {
             historyRepo.save(new HistoricalScoreEntity("USD", totalScore, overallBias));
         }
 
-        // 6. Update Dashboard UI Payload
         DashboardSummaryResponse summary = new DashboardSummaryResponse(
                 totalScore, overallBias, categoryScores, scoredMetrics
         );
         stateService.setLatestSummary(summary);
 
-        // 7. Trigger Gold, Silver, and Equities Pipeline hooks
         stateService.updateGoldPipeline(this.cftcService, this.technicalService, this.engine);
         stateService.updateSilverPipeline(this.cftcService, this.technicalService, this.engine);
         stateService.updateNasdaqPipeline(this.cftcService, this.technicalService, this.engine);
