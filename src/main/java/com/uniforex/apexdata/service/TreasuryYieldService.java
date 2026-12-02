@@ -16,17 +16,17 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.time.Year;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
 @Service
 public class TreasuryYieldService {
 
+    private static final String TREASURY_CURRENT_MONTH_XML =
+            "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/current-month/par-yield-curve/view-xml/current-month.xml";
+
     private static final String USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-    private static final DateTimeFormatter CSV_DATE_FORMAT = DateTimeFormatter.ofPattern("M/d/yyyy");
 
     private final HttpClient httpClient;
     private volatile List<MarketMetric> lastKnownYields;
@@ -39,45 +39,50 @@ public class TreasuryYieldService {
     }
 
     public List<MarketMetric> fetchLatestYields() throws Exception {
-        int currentYear = Year.now().getValue();
         Exception lastError = null;
 
-        // Check current year first, then previous year (handles Jan 1 rollover)
-        for (int year : new int[]{currentYear, currentYear - 1}) {
-            try {
-                List<MarketMetric> metrics = fetchFromXml(year);
-                this.lastKnownYields = metrics;
-                return metrics;
-            } catch (Exception xmlEx) {
-                System.err.println("[Treasury XML Warning] " + year + " failed: " + xmlEx.getMessage());
-                lastError = xmlEx;
-            }
-
-            try {
-                List<MarketMetric> metrics = fetchFromCsv(year);
-                this.lastKnownYields = metrics;
-                return metrics;
-            } catch (Exception csvEx) {
-                System.err.println("[Treasury CSV Warning] " + year + " failed: " + csvEx.getMessage());
-                lastError = csvEx;
-            }
+        // 1. Primary: Official Treasury current-month XML (fastest, same-day US close)
+        try {
+            List<MarketMetric> metrics = fetchFromTreasuryCurrentMonth();
+            this.lastKnownYields = metrics;
+            return metrics;
+        } catch (Exception treasuryEx) {
+            System.err.println("[Treasury Current-Month XML Warning] " + treasuryEx.getMessage());
+            lastError = treasuryEx;
         }
 
+        // 2. Fallback: FRED public CSV (covers 1st-of-month rollover & Treasury outages)
+        try {
+            double twoYearYield = fetchFredLatest("DGS2");
+            double tenYearYield = fetchFredLatest("DGS10");
+            List<MarketMetric> metrics = buildMetrics(twoYearYield, tenYearYield);
+            this.lastKnownYields = metrics;
+            return metrics;
+        } catch (Exception fredEx) {
+            System.err.println("[Treasury FRED Fallback Warning] " + fredEx.getMessage());
+            lastError = fredEx;
+        }
+
+        // 3. Last resort: Cached values so Capital Flows never drops off the dashboard
         if (lastKnownYields != null) {
             System.err.println("[Treasury Fallback] Returning cached yields after upstream error.");
             return new ArrayList<>(lastKnownYields);
         }
 
-        throw new RuntimeException("All Treasury yield feeds failed: " + (lastError != null ? lastError.getMessage() : "unknown error"), lastError);
+        throw new RuntimeException(
+                "All Treasury yield feeds failed: " + (lastError != null ? lastError.getMessage() : "unknown error"),
+                lastError
+        );
     }
 
-    private List<MarketMetric> fetchFromXml(int year) throws Exception {
-        String url = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml"
-                + "?data=daily_treasury_yield_curve&field_tdr_date_value=" + year;
-
-        HttpResponse<String> response = sendRequest(url, "application/xml, text/xml;q=0.9, */*;q=0.8");
+    private List<MarketMetric> fetchFromTreasuryCurrentMonth() throws Exception {
+        HttpResponse<String> response = sendRequest(
+                TREASURY_CURRENT_MONTH_XML,
+                "application/xml, text/xml;q=0.9, */*;q=0.8"
+        );
         String body = response.body().replace("\uFEFF", "").trim();
 
+        // Allow <pre><feed ...> wrapper while rejecting HTML error pages
         if (response.statusCode() != 200 || !body.startsWith("<")
                 || body.regionMatches(true, 0, "<!DOCTYPE", 0, 9)
                 || body.regionMatches(true, 0, "<html", 0, 5)) {
@@ -92,72 +97,41 @@ public class TreasuryYieldService {
         Double tenYearYield = extractLastValidDouble(doc.getElementsByTagName("d:BC_10YEAR"));
 
         if (twoYearYield == null || tenYearYield == null) {
-            throw new RuntimeException("No valid 2Y/10Y nodes found in Treasury XML for " + year);
+            throw new RuntimeException("No valid 2Y/10Y entries in current-month XML (likely month rollover).");
         }
 
         return buildMetrics(twoYearYield, tenYearYield);
     }
 
-    private List<MarketMetric> fetchFromCsv(int year) throws Exception {
-        String url = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/"
-                + year + "/all?type=daily_treasury_yield_curve";
+    private double fetchFredLatest(String seriesId) throws Exception {
+        LocalDate startDate = LocalDate.now().minusDays(30);
+        String url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=" + seriesId + "&cosd=" + startDate;
 
         HttpResponse<String> response = sendRequest(url, "text/csv, text/plain;q=0.9, */*;q=0.8");
         String body = response.body().replace("\uFEFF", "").trim();
 
         if (response.statusCode() != 200 || body.startsWith("<")) {
-            throw new RuntimeException("HTTP " + response.statusCode() + " non-CSV response: " + preview(body));
+            throw new RuntimeException("FRED " + seriesId + " HTTP " + response.statusCode() + ": " + preview(body));
         }
 
         String[] lines = body.split("\\r?\\n");
-        if (lines.length < 2) {
-            throw new RuntimeException("Treasury CSV returned no data rows for " + year);
-        }
-
-        String[] headers = lines[0].split(",");
-        int dateIdx = -1, twoYrIdx = -1, tenYrIdx = -1;
-        for (int i = 0; i < headers.length; i++) {
-            String col = headers[i].replace("\"", "").trim();
-            if (col.equalsIgnoreCase("Date")) dateIdx = i;
-            else if (col.equalsIgnoreCase("2 Yr")) twoYrIdx = i;
-            else if (col.equalsIgnoreCase("10 Yr")) tenYrIdx = i;
-        }
-
-        if (dateIdx == -1 || twoYrIdx == -1 || tenYrIdx == -1) {
-            throw new RuntimeException("Unexpected CSV headers: " + lines[0]);
-        }
-
-        LocalDate latestDate = null;
-        Double latestTwoYear = null;
-        Double latestTenYear = null;
-
-        for (int i = 1; i < lines.length; i++) {
+        for (int i = lines.length - 1; i >= 1; i--) {
             String line = lines[i].trim();
             if (line.isEmpty()) continue;
 
             String[] cols = line.split(",");
-            if (cols.length <= Math.max(twoYrIdx, tenYrIdx)) continue;
+            if (cols.length < 2) continue;
 
-            try {
-                LocalDate rowDate = LocalDate.parse(cols[dateIdx].replace("\"", "").trim(), CSV_DATE_FORMAT);
-                double twoYr = Double.parseDouble(cols[twoYrIdx].replace("\"", "").trim());
-                double tenYr = Double.parseDouble(cols[tenYrIdx].replace("\"", "").trim());
-
-                if (latestDate == null || rowDate.isAfter(latestDate)) {
-                    latestDate = rowDate;
-                    latestTwoYear = twoYr;
-                    latestTenYear = tenYr;
+            String val = cols[1].trim();
+            if (!val.isEmpty() && !val.equals(".")) {
+                try {
+                    return Double.parseDouble(val);
+                } catch (NumberFormatException ignored) {
                 }
-            } catch (Exception ignored) {
-                // Skip holiday/partial rows
             }
         }
 
-        if (latestTwoYear == null || latestTenYear == null) {
-            throw new RuntimeException("No valid 2Y/10Y rows found in Treasury CSV for " + year);
-        }
-
-        return buildMetrics(latestTwoYear, latestTenYear);
+        throw new RuntimeException("No valid numeric observations in FRED " + seriesId + " CSV.");
     }
 
     private HttpResponse<String> sendRequest(String url, String acceptHeader) throws Exception {
