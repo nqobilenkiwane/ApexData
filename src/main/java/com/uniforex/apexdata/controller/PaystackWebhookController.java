@@ -69,7 +69,7 @@ public class PaystackWebhookController {
                         ? "Trader"
                         : firstNameNode.asText().trim();
 
-                // Paystack sends amounts in cents (49900 -> 499.00)
+                // Paystack sends amounts in cents. (49900 -> 499.00)
                 double amountZar = data.path("amount").asDouble() / 100.0;
 
                 emailService.sendFoundingMemberWelcome(
