@@ -51,7 +51,7 @@ public class TreasuryYieldService {
             lastError = treasuryEx;
         }
 
-        // 2. Fallback: FRED public CSV (covers 1st-of-month rollover & Treasury outages)
+        // 2. Fallback: FRED public CSV (covers 1st-of-month rollover & Treasury outages).
         try {
             double twoYearYield = fetchFredLatest("DGS2");
             double tenYearYield = fetchFredLatest("DGS10");
