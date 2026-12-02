@@ -10,6 +10,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
 
 @RestController
 @RequestMapping("/api/dashboard")
@@ -156,7 +161,13 @@ public class DashboardController {
     @GetMapping("/shifts")
     public ResponseEntity<?> getRecentShifts() {
         try {
-            return ResponseEntity.ok(shiftRepo.findTop20ByOrderByChangedAtDesc());
+            LocalDateTime startOfWeek = LocalDate.now(ZoneId.of("Africa/Johannesburg"))
+                    .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    .atStartOfDay();
+
+            return ResponseEntity.ok(
+                    shiftRepo.findByChangedAtGreaterThanEqualOrderByChangedAtDesc(startOfWeek)
+            );
         } catch (Exception e) {
             System.err.println("[CRITICAL ERROR] Failed to fetch recent shifts:");
             e.printStackTrace();
