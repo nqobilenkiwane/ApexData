@@ -120,7 +120,7 @@ public class EngineScheduler {
         }
     }
 
-    // 2. SLOW CYCLE: Runs twice a day for Yields, CFTC, and Daily Candle closes
+    // 2. SLOW CYCLE: Runs twice a day for Yields, CFTC, and Daily Candle closes.
     @Scheduled(cron = "0 0 0,12 * * *")
     public void executeMacroCycle() {
         System.out.println("\n[SYSTEM] Executing Macro, Yields & Technical Cycle...");
