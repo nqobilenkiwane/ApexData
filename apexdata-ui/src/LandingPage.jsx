@@ -243,7 +243,7 @@ function LandingPage({ onMemberLogin }) {
             </a>
           </div>
 
-          {/* FOUNDING MEMBER PASS */}
+          {/* FOUNDING MEMBER PASS. */}
           <div style={{ ...styles.pricingCard, ...styles.pricingCardFeatured }}>
             <div style={styles.featuredBadge}>FOUNDING MEMBER PASS</div>
             <div style={styles.tierLabel}>FULL TERMINAL + VIP DESK</div>
