@@ -96,6 +96,26 @@ function App() {
     return '#FFFFFF';
   };
 
+  const INVERTED_SHIFT_METRICS = [
+    'unemployment rate',
+    'initial jobless claims'
+  ];
+
+  const getShiftActualColor = (shift) => {
+    const actual = Number(shift.newActual ?? shift.new_actual);
+    const estimate = Number(shift.estimateValue ?? shift.estimate_value);
+    const name = (shift.metricName || shift.metric_name || '').toLowerCase();
+
+    if (Number.isNaN(actual) || Number.isNaN(estimate) || actual === estimate) {
+      return '#FFFFFF';
+    }
+
+    const isInverted = INVERTED_SHIFT_METRICS.some(m => name.includes(m));
+    const isUsdBullish = isInverted ? actual < estimate : actual > estimate;
+
+    return isUsdBullish ? '#00ff88' : '#ff3366';
+  };
+
   const formatCategory = (cat) => {
     return cat ? cat.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) : '';
   };
@@ -510,7 +530,7 @@ function App() {
             </div>
           </div>
         ) : (
-            /* RECENT SHIFTS PAGE */
+          /* RECENT SHIFTS PAGE */
           <div style={styles.shiftsContainer}>
             <div style={styles.cardHeader}>
               <h2 style={styles.cardTitle}>RECENT MACRO SHIFTS</h2>
@@ -541,7 +561,9 @@ function App() {
                         <td style={styles.tdBold}>{shift.metricName || shift.metric_name}</td>
                         <td style={styles.tdMuted}>{formatCategory(shift.category)}</td>
                         <td style={styles.tdRightMuted}>{Number(shift.oldActual ?? shift.old_actual).toFixed(2)}</td>
-                        <td style={styles.tdRightBold}>{Number(shift.newActual ?? shift.new_actual).toFixed(2)}</td>
+                        <td style={{ ...styles.tdRightBold, color: getShiftActualColor(shift) }}>
+                          {Number(shift.newActual ?? shift.new_actual).toFixed(2)}
+                        </td>
                         <td style={styles.tdRightMuted}>{Number(shift.estimateValue ?? shift.estimate_value).toFixed(2)}</td>
                       </tr>
                     ))}
