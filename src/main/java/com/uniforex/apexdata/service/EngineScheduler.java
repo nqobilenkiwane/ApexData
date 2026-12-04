@@ -98,7 +98,7 @@ public class EngineScheduler {
                         boolean actualChanged = !Objects.equals(existing.getActualValue(), incoming.actualValue());
                         boolean estimateChanged = !Objects.equals(existing.getEstimateValue(), incoming.forecastValue());
 
-                        // Only overwrite in DB if a value actually changed; Postgres trigger logs shifts automatically
+                        // Only overwrite in DB if a value actually changed; Postgres trigger logs shifts automatically.
                         if (actualChanged || estimateChanged) {
                             eventsToSave.add(new CalendarEventEntity(
                                     incoming.name(), incoming.actualValue(), incoming.forecastValue(), incoming.category()
