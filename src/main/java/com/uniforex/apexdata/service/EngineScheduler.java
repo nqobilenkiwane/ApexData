@@ -33,7 +33,7 @@ public class EngineScheduler {
     private final EconomicCalendarService calendarService;
     private final CompositeScoringEngine engine;
 
-    // Thread-safe caches for macro pillars
+    // Thread-safe caches for macro pillars.
     private List<MarketMetric> cachedInstitutionalMetrics = Collections.synchronizedList(new ArrayList<>());
     private List<MarketMetric> cachedYieldMetrics = Collections.synchronizedList(new ArrayList<>());
     private volatile TechnicalService.AssetTechnicalData cachedTechData = new TechnicalService.AssetTechnicalData(100.00, 0.920, 50.0);
