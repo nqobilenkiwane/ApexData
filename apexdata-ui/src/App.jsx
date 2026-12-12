@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { BarChart, Bar, ReferenceLine, ReferenceArea, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import LogoDark from './LogoDark'
+import { CotSummaryView, CotHistoryView } from './CotReportViews'
 
 function App() {
   const [summary, setSummary] = useState(null)
@@ -19,6 +20,8 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [activeAsset, setActiveAsset] = useState('DXY')
   const [hoveredRow, setHoveredRow] = useState(null)
+  const [cotMenuOpen, setCotMenuOpen] = useState(true)
+  const [cotSymbol, setCotSymbol] = useState('XAUUSD')
 
   useEffect(() => {
     const baseUrl = 'https://apexdata-production-dc24.up.railway.app';
@@ -309,6 +312,60 @@ function App() {
             <span style={styles.navIcon}>⚡</span>
             {!sidebarCollapsed && <span>Recent Shifts</span>}
           </button>
+
+          {/* COLLAPSIBLE COT REPORT TAB */}
+          <button
+            onClick={() => {
+              if (sidebarCollapsed) {
+                setActivePage('cot-summary')
+              } else {
+                setCotMenuOpen(!cotMenuOpen)
+              }
+            }}
+            style={{
+              ...styles.navItem,
+              ...(activePage.startsWith('cot-') ? styles.navItemActive : {}),
+              justifyContent: sidebarCollapsed ? 'center' : 'space-between'
+            }}
+            title="COT Report"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <span style={styles.navIcon}>🏛️</span>
+              {!sidebarCollapsed && <span>COT Report</span>}
+            </div>
+            {!sidebarCollapsed && (
+              <span style={{ fontSize: '0.75rem', color: '#888888' }}>
+                {cotMenuOpen ? '▾' : '▸'}
+              </span>
+            )}
+          </button>
+
+          {!sidebarCollapsed && cotMenuOpen && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingLeft: '28px' }}>
+              <button
+                onClick={() => setActivePage('cot-summary')}
+                style={{
+                  ...styles.navItem,
+                  padding: '8px 12px',
+                  fontSize: '0.88rem',
+                  ...(activePage === 'cot-summary' ? styles.navItemActive : {})
+                }}
+              >
+                COT Summary
+              </button>
+              <button
+                onClick={() => setActivePage('cot-history')}
+                style={{
+                  ...styles.navItem,
+                  padding: '8px 12px',
+                  fontSize: '0.88rem',
+                  ...(activePage === 'cot-history' ? styles.navItemActive : {})
+                }}
+              >
+                COT History
+              </button>
+            </div>
+          )}
         </nav>
 
         <button
@@ -444,198 +501,4 @@ function App() {
           </>
         ) : activePage === 'rankings' ? (
           /* ASSET RANKINGS PAGE */
-          <div style={styles.shiftsContainer}>
-            <div style={styles.cardHeader}>
-              <h2 style={styles.cardTitle}>ASSET RANKINGS</h2>
-              <span style={{ color: '#888888', fontSize: '0.85rem' }}>Click any asset to inspect full breakdown</span>
-            </div>
-
-            <div style={styles.tableWrapper}>
-              <table style={styles.table}>
-                <thead>
-                  <tr style={styles.tableHeaderRow}>
-                    <th style={styles.th}>Rank</th>
-                    <th style={styles.th}>Asset</th>
-                    <th style={styles.th}>Bias</th>
-                    <th style={styles.thCenter}>Growth</th>
-                    <th style={styles.thCenter}>Jobs</th>
-                    <th style={styles.thCenter}>Inflation</th>
-                    <th style={styles.thCenter}>COT</th>
-                    <th style={styles.thCenter}>Yields</th>
-                    <th style={styles.thCenter}>Techs</th>
-                    <th style={styles.thRight}>Composite</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rankedAssets.map((asset, index) => {
-                    const isHovered = hoveredRow === asset.id;
-                    return (
-                      <tr
-                        key={asset.id}
-                        onClick={() => {
-                          setActiveAsset(asset.id);
-                          setActivePage('dashboard');
-                        }}
-                        onMouseEnter={() => setHoveredRow(asset.id)}
-                        onMouseLeave={() => setHoveredRow(null)}
-                        style={{
-                          ...styles.tableRow,
-                          cursor: 'pointer',
-                          backgroundColor: isHovered ? '#18181D' : 'transparent',
-                          transition: 'background-color 0.15s ease'
-                        }}
-                      >
-                        <td style={styles.tdMuted}>#{index + 1}</td>
-                        <td style={styles.tdBold}>
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span>{asset.symbol}</span>
-                            <span style={{ color: '#71717A', fontSize: '0.78rem', fontWeight: '400' }}>{asset.name}</span>
-                          </div>
-                        </td>
-                        <td style={styles.td}>
-                          <span style={{
-                            ...styles.biasPill,
-                            color: getCompositeScoreColor(asset.score),
-                            borderColor: getCompositeScoreColor(asset.score)
-                          }}>
-                            {asset.bias}
-                          </span>
-                        </td>
-                        {CATEGORY_ORDER.map(cat => {
-                          const val = asset.cats[cat] ?? 0;
-                          return (
-                            <td key={cat} style={styles.tdCenter}>
-                              <span style={{
-                                ...styles.catPill,
-                                color: getMetricScoreColor(val),
-                                backgroundColor: getScoreBg(val)
-                              }}>
-                                {formatSigned(val)}
-                              </span>
-                            </td>
-                          );
-                        })}
-                        <td style={{
-                          ...styles.tdRightBold,
-                          fontSize: '1.15rem',
-                          color: getCompositeScoreColor(asset.score)
-                        }}>
-                          {formatSigned(asset.score)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ) : (
-          /* RECENT SHIFTS PAGE */
-          <div style={styles.shiftsContainer}>
-            <div style={styles.cardHeader}>
-              <h2 style={styles.cardTitle}>RECENT MACRO SHIFTS</h2>
-              <span style={{ color: '#888888', fontSize: '0.85rem' }}>This Week&apos;s Economic Releases</span>
-            </div>
-
-            {shifts.length === 0 ? (
-              <div style={styles.emptyShifts}>
-                No macro shifts recorded yet this week. New US economic releases will appear here as they print.
-              </div>
-            ) : (
-              <div style={styles.tableWrapper}>
-                <table style={styles.table}>
-                  <thead>
-                    <tr style={styles.tableHeaderRow}>
-                      <th style={styles.th}>Date</th>
-                      <th style={styles.th}>Metric</th>
-                      <th style={styles.th}>Category</th>
-                      <th style={styles.thRight}>Previous</th>
-                      <th style={styles.thRight}>New Actual</th>
-                      <th style={styles.thRight}>Estimate</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shifts.map((shift, idx) => (
-                      <tr key={shift.id || idx} style={styles.tableRow}>
-                        <td style={styles.tdMuted}>{formatShortDate(shift.changedAt || shift.changed_at) || '-'}</td>
-                        <td style={styles.tdBold}>{shift.metricName || shift.metric_name}</td>
-                        <td style={styles.tdMuted}>{formatCategory(shift.category)}</td>
-                        <td style={styles.tdRightMuted}>{Number(shift.oldActual ?? shift.old_actual).toFixed(2)}</td>
-                        <td style={{ ...styles.tdRightBold, color: getShiftActualColor(shift) }}>
-                          {Number(shift.newActual ?? shift.new_actual).toFixed(2)}
-                        </td>
-                        <td style={styles.tdRightMuted}>{Number(shift.estimateValue ?? shift.estimate_value).toFixed(2)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        )}
-      </main>
-    </div>
-  )
-}
-
-const styles = {
-  appShell: { display: 'flex', minHeight: '100vh', backgroundColor: '#000000', color: '#FFFFFF', fontFamily: "'Inter', 'Segoe UI', sans-serif" },
-  sidebar: { backgroundColor: '#0B0B0D', borderRight: '1px solid #1E1E24', display: 'flex', flexDirection: 'column', padding: '24px 12px', transition: 'width 0.2s ease', flexShrink: 0, position: 'sticky', top: 0, height: '100vh', boxSizing: 'border-box' },
-  sidebarBrand: { display: 'flex', alignItems: 'center', justifyContent: 'center', paddingBottom: '24px', marginBottom: '16px', borderBottom: '1px solid #1E1E24' },
-  brandText: { fontSize: '1.25rem', fontWeight: '900', letterSpacing: '2px', color: '#FFFFFF' },
-  navList: { display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 },
-  navItem: { display: 'flex', alignItems: 'center', gap: '12px', backgroundColor: 'transparent', color: '#A1A1AA', border: 'none', borderRadius: '6px', padding: '12px', fontSize: '0.95rem', fontWeight: '500', cursor: 'pointer', transition: 'all 0.15s ease', textAlign: 'left' },
-  navItemActive: { backgroundColor: 'rgba(37, 99, 235, 0.15)', color: '#FFFFFF', borderLeft: '3px solid #2563EB' },
-  navIcon: { fontSize: '1.1rem' },
-  collapseBtn: { backgroundColor: '#141418', color: '#888888', border: '1px solid #222222', borderRadius: '6px', padding: '10px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: '600' },
-  mainContent: { flex: 1, padding: '40px 24px', overflowX: 'hidden' },
-  loading: { backgroundColor: '#000000', height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#2563EB', fontSize: '24px', fontFamily: 'monospace' },
-  header: { maxWidth: '1400px', margin: '0 auto 40px' },
-  summaryCard: { backgroundColor: '#232323', borderRadius: '8px', padding: '25px', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.5)', color: '#FFFFFF', maxWidth: '450px', width: '100%', margin: '0 auto' },
-  summaryHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #3a3a3a', paddingBottom: '15px' },
-  dropdown: { backgroundColor: 'transparent', color: '#FFFFFF', fontWeight: '900', fontSize: '1.4rem', border: 'none', outline: 'none', cursor: 'pointer', appearance: 'none', paddingRight: '30px', backgroundImage: 'url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23FFFFFF%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right center', backgroundSize: '0.8rem' },
-  summaryBiasContainer: { display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '30px 0' },
-  summaryBiasLabel: { fontSize: '0.85rem', fontWeight: '600', letterSpacing: '1px', color: '#D4D4D8', marginBottom: '8px' },
-  summaryBiasValue: { fontSize: '3rem', fontWeight: '900', letterSpacing: '-0.025em', textTransform: 'uppercase' },
-  pillarBox: { backgroundColor: '#18181B', borderRadius: '8px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px', boxShadow: 'inset 0 2px 4px 0 rgba(0, 0, 0, 0.2)' },
-  pillarRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
-  pillarName: { fontSize: '1rem', fontWeight: '500', color: '#E4E4E7' },
-  pillarScore: { fontSize: '1.125rem', fontWeight: '700' },
-  chartSection: { maxWidth: '1400px', margin: '0 auto 40px', backgroundColor: '#111111', borderRadius: '8px', padding: '25px', border: '1px solid #222222' },
-  chartWrapper: { height: '350px', width: '100%', marginTop: '20px' },
-  tooltip: { backgroundColor: '#000000', padding: '15px', border: '1px solid #222222', borderRadius: '6px', boxShadow: '0 4px 12px rgba(0,0,0,0.5)' },
-  tooltipLabel: { margin: '0 0 8px 0', color: '#888888', fontSize: '0.9rem', borderBottom: '1px solid #222222', paddingBottom: '4px' },
-  grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '25px', maxWidth: '1400px', margin: '0 auto' },
-  card: { backgroundColor: '#111111', borderRadius: '8px', padding: '25px', border: '1px solid #222222' },
-  cardHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #2563EB', paddingBottom: '15px', marginBottom: '15px' },
-  cardTitle: { margin: 0, fontSize: '1.2rem', color: '#FFFFFF', letterSpacing: '1px' },
-  catScoreBadge: { fontSize: '1.2rem', fontWeight: 'bold', backgroundColor: 'rgba(255,255,255,0.05)', padding: '5px 12px', borderRadius: '4px' },
-  metricList: { display: 'flex', flexDirection: 'column', gap: '12px' },
-  metricRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#000000', padding: '12px 15px', borderRadius: '6px', fontSize: '0.9rem', border: '1px solid #1A1A1A' },
-  metricNameBlock: { flex: '1', display: 'flex', flexDirection: 'column', gap: '3px' },
-  metricName: { color: '#CCCCCC', fontWeight: '500' },
-  metricUpdated: { color: '#666666', fontSize: '0.72rem' },
-  metricValues: { flex: '1', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginRight: '20px' },
-  actual: { color: '#FFFFFF', fontWeight: '600' },
-  estimate: { color: '#888888', fontSize: '0.8rem', marginTop: '3px' },
-  metricScore: { fontWeight: 'bold', fontSize: '1.1rem', minWidth: '35px', textAlign: 'right' },
-  shiftsContainer: { maxWidth: '1200px', margin: '0 auto', backgroundColor: '#111111', borderRadius: '8px', padding: '25px', border: '1px solid #222222' },
-  emptyShifts: { color: '#888888', textAlign: 'center', padding: '60px 20px', fontSize: '0.95rem' },
-  tableWrapper: { overflowX: 'auto' },
-  table: { width: '100%', borderCollapse: 'collapse', fontSize: '0.92rem' },
-  tableHeaderRow: { borderBottom: '1px solid #222222', color: '#888888', textTransform: 'uppercase', fontSize: '0.78rem', letterSpacing: '0.8px' },
-  th: { textAlign: 'left', padding: '12px 14px' },
-  thCenter: { textAlign: 'center', padding: '12px 14px' },
-  thRight: { textAlign: 'right', padding: '12px 14px' },
-  tableRow: { borderBottom: '1px solid #1A1A1A' },
-  td: { padding: '14px' },
-  tdBold: { padding: '14px', color: '#FFFFFF', fontWeight: '600' },
-  tdMuted: { padding: '14px', color: '#888888' },
-  tdCenter: { padding: '14px', textAlign: 'center' },
-  tdRightBold: { padding: '14px', textAlign: 'right', color: '#00ff88', fontWeight: '600' },
-  tdRightMuted: { padding: '14px', textAlign: 'right', color: '#888888' },
-  biasPill: { display: 'inline-block', padding: '4px 10px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: '700', letterSpacing: '0.5px', border: '1px solid', textTransform: 'uppercase' },
-  catPill: { display: 'inline-block', minWidth: '34px', padding: '4px 8px', borderRadius: '4px', fontWeight: '700', fontSize: '0.88rem' }
-};
-
-export default App;
+          <div style={styles.
