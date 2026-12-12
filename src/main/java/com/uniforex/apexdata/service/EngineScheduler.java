@@ -124,6 +124,11 @@ public class EngineScheduler {
     @Scheduled(cron = "0 0 0,12 * * *")
     public void executeMacroCycle() {
         System.out.println("\n[SYSTEM] Executing Macro, Yields & Technical Cycle...");
+        try {
+            cftcService.syncHistoricalCotReports(2);
+        } catch (Exception e) {
+            System.err.println("[API Error] CFTC Historical Sync: " + e.getMessage());
+        }
         refreshMacroData();
         rebuildAndScoreState(true);
     }
