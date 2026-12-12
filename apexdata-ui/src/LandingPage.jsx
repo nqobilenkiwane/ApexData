@@ -16,11 +16,13 @@ const CONFIG = {
 };
 
 const SAMPLE_RANKINGS = [
-  { rank: '#1', symbol: 'DXY', name: 'US Dollar', bias: 'STRONGLY BULLISH', score: '+12', color: '#00ff88' },
-  { rank: '#2', symbol: 'NAS100', name: 'Nasdaq 100', bias: 'BULLISH', score: '+5', color: '#00ff88' },
-  { rank: '#3', symbol: 'US30', name: 'Dow Jones', bias: 'BULLISH', score: '+5', color: '#00ff88' },
-  { rank: '#4', symbol: 'SPX', name: 'S&P 500', bias: 'NEUTRAL', score: '+1', color: '#888888' },
-  { rank: '#5', symbol: 'XAUUSD', name: 'Gold', bias: 'BEARISH', score: '-9', color: '#ff3366' }
+  { rank: '#1', symbol: 'NAS100', name: 'Nasdaq 100', bias: 'BULLISH', score: '+5', color: '#00ff88' },
+  { rank: '#2', symbol: 'US30', name: 'Dow Jones', bias: 'BULLISH', score: '+5', color: '#00ff88' },
+  { rank: '#3', symbol: 'DXY', name: 'US Dollar', bias: 'BULLISH', score: '+5', color: '#00ff88' },
+  { rank: '#4', symbol: 'RUT', name: 'Russell 2000', bias: 'NEUTRAL', score: '+2', color: '#888888' },
+  { rank: '#5', symbol: 'SPX', name: 'S&P 500', bias: 'NEUTRAL', score: '-1', color: '#888888' },
+  { rank: '#6', symbol: 'XAUUSD', name: 'Gold', bias: 'NEUTRAL', score: '-3', color: '#888888' },
+  { rank: '#7', symbol: 'XAGUSD', name: 'Silver', bias: 'NEUTRAL', score: '-3', color: '#888888' }
 ];
 
 function LandingPage({ onMemberLogin }) {
