@@ -5,7 +5,7 @@ const CONFIG = {
   checkoutUrl: 'https://paystack.shop/pay/apexdata-founding',
   // Replace with your Free WhatsApp group invite link
   freeWhatsappUrl: 'https://chat.whatsapp.com/KMKDXbe5204ID6SC3UzHrd',
-  // Optional: paste a YouTube embed URL (e.g., 'https://www.youtube.com/embed/YOUR_VIDEO_ID')
+  // Optional: paste a YouTube embed URL here (e.g., 'https://www.youtube.com/embed/YOUR_VIDEO_ID')
   walkthroughVideoUrl: '',
   socials: {
     youtube: 'https://www.youtube.com/@TheUniversityOfForex',
