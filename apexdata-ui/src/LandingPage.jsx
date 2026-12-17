@@ -87,7 +87,7 @@ function LandingPage({ onMemberLogin }) {
             </a>
           </div>
 
-          {/* WALKTHROUGH VIDEO OR LIVE TERMINAL PREVIEW */}
+          {/* WALKTHROUGH VIDEO OR LIVE TERMINAL PREVIEW. */}
           <div style={styles.previewFrame}>
             <div style={styles.previewTopBar}>
               <div style={styles.windowDots}>
