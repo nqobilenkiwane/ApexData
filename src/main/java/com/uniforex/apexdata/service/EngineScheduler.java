@@ -183,6 +183,7 @@ public class EngineScheduler {
         // ====================================================================
         // 1. USD PIPELINE (Max Score: +/- 22)
         // ====================================================================
+        System.out.println("Executing US Dollar (DXY) Data Pipeline...");
         Map<String, MarketMetric> persistedUsdState = calendarRepo.findByCurrency("USD").stream()
                 .collect(Collectors.toMap(
                         CalendarEventEntity::getMetricName,
@@ -232,10 +233,12 @@ public class EngineScheduler {
                 totalScore, overallBias, categoryScores, scoredMetrics
         );
         stateService.setLatestSummary(summary);
+        System.out.println("USD Pipeline completed successfully: " + totalScore + " (" + overallBias + ")");
 
         // ====================================================================
-        // 2. EUR PIPELINE (Max Score: +/- 20)
+        // 2. EUR PIPELINE (Max Score: +/- 21)
         // ====================================================================
+        System.out.println("Executing Euro (EUR) Data Pipeline...");
         Map<String, MarketMetric> persistedEurState = calendarRepo.findByCurrency("EUR").stream()
                 .collect(Collectors.toMap(
                         CalendarEventEntity::getMetricName,
@@ -274,7 +277,7 @@ public class EngineScheduler {
         }
 
         int eurTotalScore = engine.calculateTotalScore(scoredEurMetrics);
-        String eurOverallBias = engine.getOverallBiasLabel(eurTotalScore, 20);
+        String eurOverallBias = engine.getOverallBiasLabel(eurTotalScore, 21);
         Map<MetricCategory, Integer> eurCategoryScores = engine.calculateCategoryScores(scoredEurMetrics);
 
         if (recordHistoricalSnapshot) {
@@ -285,6 +288,7 @@ public class EngineScheduler {
                 eurTotalScore, eurOverallBias, eurCategoryScores, scoredEurMetrics
         );
         stateService.setLatestEurSummary(eurSummary);
+        System.out.println("EUR Pipeline completed successfully: " + eurTotalScore + " (" + eurOverallBias + ")");
 
         // ====================================================================
         // 3. CROSS-ASSET PIPELINES
