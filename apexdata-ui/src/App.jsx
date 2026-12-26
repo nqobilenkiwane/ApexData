@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { BarChart, Bar, ReferenceLine, ReferenceArea, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import LogoDark from './LogoDark'
 import { CotSummaryView, CotHistoryView } from './CotReportViews'
+import ForexScorecardView from './ForexScorecardView'
 
 function App() {
   const [summary, setSummary] = useState(null)
@@ -18,6 +19,7 @@ function App() {
 
   // Navigation & layout state
   const [activePage, setActivePage] = useState('dashboard')
+  const [scorecardsMenuOpen, setScorecardsMenuOpen] = useState(true)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [activeAsset, setActiveAsset] = useState('DXY')
   const [hoveredRow, setHoveredRow] = useState(null)
@@ -287,18 +289,59 @@ function App() {
         </div>
 
         <nav style={styles.navList}>
+          {/* COLLAPSIBLE SCORECARDS TAB */}
           <button
-            onClick={() => setActivePage('dashboard')}
+            onClick={() => {
+              if (sidebarCollapsed) {
+                setActivePage('dashboard')
+              } else {
+                setScorecardsMenuOpen(!scorecardsMenuOpen)
+              }
+            }}
             style={{
               ...styles.navItem,
-              ...(activePage === 'dashboard' ? styles.navItemActive : {}),
-              justifyContent: sidebarCollapsed ? 'center' : 'flex-start'
+              ...(activePage === 'dashboard' || activePage === 'forex-scorecard' ? styles.navItemActive : {}),
+              justifyContent: sidebarCollapsed ? 'center' : 'space-between'
             }}
-            title="Macro Dashboard"
+            title="Scorecards"
           >
-            <span style={styles.navIcon}>📊</span>
-            {!sidebarCollapsed && <span>Macro Dashboard</span>}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <span style={styles.navIcon}>📊</span>
+              {!sidebarCollapsed && <span>Scorecards</span>}
+            </div>
+            {!sidebarCollapsed && (
+              <span style={{ fontSize: '0.75rem', color: '#888888' }}>
+                {scorecardsMenuOpen ? '▾' : '▸'}
+              </span>
+            )}
           </button>
+
+          {!sidebarCollapsed && scorecardsMenuOpen && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingLeft: '28px' }}>
+              <button
+                onClick={() => setActivePage('dashboard')}
+                style={{
+                  ...styles.navItem,
+                  padding: '8px 12px',
+                  fontSize: '0.88rem',
+                  ...(activePage === 'dashboard' ? styles.navItemActive : {})
+                }}
+              >
+                Asset Scorecard
+              </button>
+              <button
+                onClick={() => setActivePage('forex-scorecard')}
+                style={{
+                  ...styles.navItem,
+                  padding: '8px 12px',
+                  fontSize: '0.88rem',
+                  ...(activePage === 'forex-scorecard' ? styles.navItemActive : {})
+                }}
+              >
+                Forex Scorecard
+              </button>
+            </div>
+          )}
 
           <button
             onClick={() => setActivePage('rankings')}
@@ -513,6 +556,8 @@ function App() {
               })}
             </div>
           </>
+        ) : activePage === 'forex-scorecard' ? (
+          <ForexScorecardView />
         ) : activePage === 'rankings' ? (
           /* ASSET RANKINGS PAGE */
           <div style={styles.shiftsContainer}>

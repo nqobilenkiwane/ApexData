@@ -2,6 +2,8 @@ package com.uniforex.apexdata.controller;
 
 import com.uniforex.apexdata.model.dto.DashboardSummaryResponse;
 import com.uniforex.apexdata.model.dto.GoldSummaryResponse;
+import com.uniforex.apexdata.model.dto.PairScorecardResponse;
+import com.uniforex.apexdata.service.PairScoringService;
 import com.uniforex.apexdata.repository.HistoricalScoreRepository;
 import com.uniforex.apexdata.repository.MetricShiftRepository;
 import com.uniforex.apexdata.service.DashboardStateService;
@@ -10,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.PathVariable;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -23,8 +26,13 @@ public class DashboardController {
     private final HistoricalScoreRepository historyRepo;
     private final DashboardStateService stateService;
     private final MetricShiftRepository shiftRepo;
+    private final PairScoringService pairScoringService;
 
-    public DashboardController(HistoricalScoreRepository historyRepo, DashboardStateService stateService, MetricShiftRepository shiftRepo) {
+    public DashboardController(HistoricalScoreRepository historyRepo,
+                               DashboardStateService stateService,
+                               MetricShiftRepository shiftRepo,
+                               PairScoringService pairScoringService) {
+        this.pairScoringService = pairScoringService;
         this.historyRepo = historyRepo;
         this.stateService = stateService;
         this.shiftRepo = shiftRepo;
@@ -190,5 +198,14 @@ public class DashboardController {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body("Error: " + e.getMessage());
         }
+    }
+
+    @GetMapping("/pair/{symbol}")
+    public ResponseEntity<PairScorecardResponse> getPairScorecard(@PathVariable String symbol) {
+        PairScorecardResponse response = pairScoringService.getPairScorecard(symbol);
+        if (response == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(response);
     }
 }
