@@ -9,7 +9,13 @@ import java.time.LocalDateTime;
 public class CalendarEventEntity {
 
     @Id
-    @Column(name = "metric_name", length = 100)
+    @Column(name = "id", length = 120)
+    private String id; // e.g. "USD:GDP (QoQ)" or "EUR:GDP (QoQ)"
+
+    @Column(name = "currency", length = 10, nullable = false)
+    private String currency;
+
+    @Column(name = "metric_name", length = 100, nullable = false)
     private String metricName;
 
     @Column(name = "actual_value")
@@ -25,24 +31,30 @@ public class CalendarEventEntity {
     @Column(name = "last_updated")
     private LocalDateTime lastUpdated;
 
-    // Required no-args constructor for JPA
     public CalendarEventEntity() {}
 
+    // Backward-compatible constructor (defaults to USD)
     public CalendarEventEntity(String metricName, Double actualValue, Double estimateValue, MetricCategory category) {
+        this("USD", metricName, actualValue, estimateValue, category);
+    }
+
+    public CalendarEventEntity(String currency, String metricName, Double actualValue, Double estimateValue, MetricCategory category) {
+        this.currency = currency.toUpperCase();
         this.metricName = metricName;
+        this.id = this.currency + ":" + metricName;
         this.actualValue = actualValue;
         this.estimateValue = estimateValue;
         this.category = category;
     }
 
-    // Run this automatically before saving or updating the row
     @PrePersist
     @PreUpdate
     protected void onUpdate() {
         lastUpdated = LocalDateTime.now();
     }
 
-    // Getters
+    public String getId() { return id; }
+    public String getCurrency() { return currency; }
     public String getMetricName() { return metricName; }
     public Double getActualValue() { return actualValue; }
     public Double getEstimateValue() { return estimateValue; }

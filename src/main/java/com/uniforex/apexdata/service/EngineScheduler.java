@@ -80,7 +80,7 @@ public class EngineScheduler {
             if (!liveCalendarEvents.isEmpty()) {
                 Map<String, CalendarEventEntity> existingMap = calendarRepo.findAll().stream()
                         .collect(Collectors.toMap(
-                                CalendarEventEntity::getMetricName,
+                                CalendarEventEntity::getId,
                                 e -> e,
                                 (existing, replacement) -> replacement
                         ));
@@ -88,11 +88,12 @@ public class EngineScheduler {
                 List<CalendarEventEntity> eventsToSave = new ArrayList<>();
 
                 for (MarketMetric incoming : liveCalendarEvents) {
-                    CalendarEventEntity existing = existingMap.get(incoming.name());
+                    String key = incoming.currency().toUpperCase() + ":" + incoming.name();
+                    CalendarEventEntity existing = existingMap.get(key);
 
                     if (existing == null) {
                         eventsToSave.add(new CalendarEventEntity(
-                                incoming.name(), incoming.actualValue(), incoming.forecastValue(), incoming.category()
+                                incoming.currency(), incoming.name(), incoming.actualValue(), incoming.forecastValue(), incoming.category()
                         ));
                     } else {
                         boolean actualChanged = !Objects.equals(existing.getActualValue(), incoming.actualValue());
@@ -101,7 +102,7 @@ public class EngineScheduler {
                         // Only overwrite in DB if a value actually changed; Postgres trigger logs shifts automatically.
                         if (actualChanged || estimateChanged) {
                             eventsToSave.add(new CalendarEventEntity(
-                                    incoming.name(), incoming.actualValue(), incoming.forecastValue(), incoming.category()
+                                    incoming.currency(), incoming.name(), incoming.actualValue(), incoming.forecastValue(), incoming.category()
                             ));
                         }
                     }
@@ -154,10 +155,11 @@ public class EngineScheduler {
     }
 
     private synchronized void rebuildAndScoreState(boolean recordHistoricalSnapshot) {
-        Map<String, MarketMetric> persistedState = calendarRepo.findAll().stream()
+        Map<String, MarketMetric> persistedState = calendarRepo.findByCurrency("USD").stream()
                 .collect(Collectors.toMap(
                         CalendarEventEntity::getMetricName,
                         e -> new MarketMetric(
+                                e.getCurrency(),
                                 e.getMetricName(),
                                 e.getActualValue(),
                                 e.getEstimateValue(),

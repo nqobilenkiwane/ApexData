@@ -71,7 +71,15 @@ public class CompositeScoringEngine {
                         score = 0;
                 }
             }
-            scoredMetrics.add(new MarketMetric(m.name(), m.actualValue(), m.forecastValue(), score, m.category(), m.lastUpdated()));
+            scoredMetrics.add(new MarketMetric(
+                    m.currency(),
+                    m.name(),
+                    m.actualValue(),
+                    m.forecastValue(),
+                    score,
+                    m.category(),
+                    m.lastUpdated()
+            ));
         }
         return scoredMetrics;
     }
@@ -87,9 +95,11 @@ public class CompositeScoringEngine {
             return 0; // Neutral (Met expectations)
         }
 
-        // Inverse indicators: Higher than forecast is bearish for currency/growth
-        boolean isInverse = metric.name().equalsIgnoreCase("Unemployment Rate")
-                || metric.name().contains("Jobless Claims");
+// Inverse indicators: Higher than forecast is bearish for currency/growth
+        String lowerName = metric.name().toLowerCase();
+        boolean isInverse = lowerName.contains("unemployment rate")
+                || lowerName.contains("jobless claims")
+                || lowerName.contains("unemployment change");
 
         if (isInverse) {
             return surprise > 0 ? -1 : 1;
@@ -189,13 +199,20 @@ public class CompositeScoringEngine {
     // ========================================================================
 
     public String getOverallBiasLabel(int totalScore) {
-        if (totalScore >= 10) {
+        return getOverallBiasLabel(totalScore, 22);
+    }
+
+    public String getOverallBiasLabel(int totalScore, int maxPossibleScore) {
+        if (maxPossibleScore <= 0) return "NEUTRAL";
+        double ratio = (double) totalScore / maxPossibleScore;
+
+        if (ratio >= 0.45) {          // ~10/22 or 9/20
             return "STRONGLY BULLISH";
-        } else if (totalScore >= 4) {
+        } else if (ratio >= 0.18) {   // ~4/22 or 4/20
             return "BULLISH";
-        } else if (totalScore >= -3) {
+        } else if (ratio > -0.18) {   // -3..+3
             return "NEUTRAL";
-        } else if (totalScore >= -9) {
+        } else if (ratio > -0.45) {   // -9..-4
             return "BEARISH";
         } else {
             return "STRONGLY BEARISH";

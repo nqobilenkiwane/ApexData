@@ -21,6 +21,12 @@ import java.util.Map;
 @Service
 public class EconomicCalendarService {
 
+    private static final List<String> TARGET_COUNTRIES = List.of(
+            "united states",
+            "euro zone",
+            "germany"
+    );
+
     private final HttpClient httpClient;
     private final ObjectMapper mapper;
     private final String apifyToken;
@@ -34,19 +40,45 @@ public class EconomicCalendarService {
     public List<MarketMetric> fetchLiveCalendarEvents() throws Exception {
         Map<String, MarketMetric> uniqueMetrics = new HashMap<>();
 
-        System.out.println("[SYSTEM] Attempting calendar fetch via Store Actor (Investing.com)...");
-
-        // The exact Investing.com actor hash ID.
-        String apifyUrl = "https://api.apify.com/v2/actors/aaSpP7M39TUNh1Xto/run-sync-get-dataset-items?token=" + apifyToken;
-
-        // Generate a rolling 14-day window dynamically so the data never goes stale
         LocalDate today = LocalDate.now();
         String fromDate = today.minusDays(5).format(DateTimeFormatter.ISO_LOCAL_DATE);
         String toDate = today.plusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE);
 
-        // The precise JSON payload required by the Investing.com actor
+        for (String country : TARGET_COUNTRIES) {
+            System.out.println("[SYSTEM] Fetching Investing.com calendar for: " + country);
+            JsonNode events = fetchCountryEvents(country, fromDate, toDate);
+
+            for (JsonNode node : events) {
+                String currency = node.path("currency").asText("").toUpperCase();
+                String title = node.path("event").asText("").toLowerCase().trim();
+                String actualText = cleanString(node.path("actual").asText(""));
+                String forecastText = cleanString(node.path("forecast").asText(""));
+
+                if (actualText.isEmpty() || actualText.equals("-") || actualText.equals("null")) {
+                    continue;
+                }
+
+                double actual = parseValue(actualText);
+                double estimate = (forecastText.isEmpty() || forecastText.equals("-") || forecastText.equals("null"))
+                        ? actual : parseValue(forecastText);
+
+                if ("USD".equals(currency) && "united states".equals(country)) {
+                    parseUsdMetric(uniqueMetrics, node, title, actual, estimate, today);
+                } else if ("EUR".equals(currency)) {
+                    parseEurMetric(uniqueMetrics, country, title, actual, estimate);
+                }
+            }
+        }
+
+        System.out.println("[SYSTEM] Calendar parsed successfully. Total metrics captured: " + uniqueMetrics.size());
+        return new ArrayList<>(uniqueMetrics.values());
+    }
+
+    private JsonNode fetchCountryEvents(String country, String fromDate, String toDate) throws Exception {
+        String apifyUrl = "https://api.apify.com/v2/actors/aaSpP7M39TUNh1Xto/run-sync-get-dataset-items?token=" + apifyToken;
+
         String jsonInputBody = "{\n" +
-                "  \"country\": \"united states\",\n" +
+                "  \"country\": \"" + country + "\",\n" +
                 "  \"fromDate\": \"" + fromDate + "\",\n" +
                 "  \"importances\": \"\",\n" +
                 "  \"timeFilter\": \"time_only\",\n" +
@@ -62,99 +94,105 @@ public class EconomicCalendarService {
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
 
         if (response.statusCode() != 201 && response.statusCode() != 200) {
-            throw new RuntimeException("Apify Store Actor returned error code: " + response.statusCode() + " - " + response.body());
+            throw new RuntimeException("Apify error (" + country + "): " + response.statusCode() + " - " + response.body());
         }
 
         JsonNode events = mapper.readTree(response.body());
-
         if (events == null || !events.isArray()) {
-            throw new Exception("Apify Store Actor returned invalid or empty dataset.");
+            throw new Exception("Apify returned invalid or empty dataset for: " + country);
         }
-
-        for (JsonNode node : events) {
-            String currency = node.path("currency").asText("");
-            if (!"USD".equalsIgnoreCase(currency)) {
-                continue;
-            }
-
-            // CRITICAL UPDATE: Investing.com stores the metric name in "event", not "title".
-            String title = node.path("event").asText("").toLowerCase().trim();
-            String actualText = cleanString(node.path("actual").asText(""));
-            String forecastText = cleanString(node.path("forecast").asText(""));
-
-            if (actualText.isEmpty() || actualText.equals("-") || actualText.equals("null")) {
-                continue;
-            }
-
-            double actual = parseValue(actualText);
-            double estimate = (forecastText.isEmpty() || forecastText.equals("-") || forecastText.equals("null")) ? actual : parseValue(forecastText);
-
-            //Edited the metric names to cater to new metrics we measure.
-
-                // ADP Private Employment — ignore weekly.
-            if (title.contains("adp") && title.contains("employment") && !title.contains("weekly")) {
-                uniqueMetrics.put("ADP Private Employment", new MarketMetric("ADP Private Employment", actual, estimate, 0, MetricCategory.JOB_MARKET));
-            } else if ((title.contains("nonfarm payrolls") || title.contains("non-farm employment change")) && !title.contains("private")) {
-                uniqueMetrics.put("NFP (Jobs)", new MarketMetric("NFP (Jobs)", actual, estimate, 0, MetricCategory.JOB_MARKET));
-            } else if (title.contains("unemployment rate")) {
-                uniqueMetrics.put("Unemployment Rate", new MarketMetric("Unemployment Rate", actual, estimate, 0, MetricCategory.JOB_MARKET));
-                // Retail Sales (MoM) — ignore Core, Ex Gas/Autos, Control, YoY
-            } else if (title.contains("retail sales") && !title.contains("core") && !title.contains("ex ") && !title.contains("control") && !title.contains("(yoy)")) {
-                uniqueMetrics.put("Retail Sales (MoM)", new MarketMetric("Retail Sales (MoM)", actual, estimate, 0, MetricCategory.ECONOMIC_GROWTH));
-                // Initial Jobless Claims — ignore 4-Week Avg and Continuing
-            } else if ((title.contains("unemployment claims") || title.contains("jobless claims")) && !title.contains("4-week") && !title.contains("continuing")) {
-                uniqueMetrics.put("Initial Jobless Claims", new MarketMetric("Initial Jobless Claims", actual, estimate, 0, MetricCategory.JOB_MARKET));
-                // PPI (MoM) — ignore Core and Ex Food/Energy
-            } else if (title.contains("ppi") && !title.contains("core") && !title.contains("ex") && (title.contains("(mom)") || title.contains("m/m"))) {
-                uniqueMetrics.put("PPI (MoM)", new MarketMetric("PPI (MoM)", actual, estimate, 0, MetricCategory.INFLATION));
-            } else if (title.contains("average hourly earnings") || (title.contains("wage") && title.contains("m/m"))) {
-                uniqueMetrics.put("Wage Growth (MoM)", new MarketMetric("Wage Growth (MoM)", actual, estimate, 0, MetricCategory.INFLATION));
-                // Core PCE (MoM) — match "(mom)" as well as "m/m"
-            } else if (title.contains("core pce price index") && (title.contains("(mom)") || title.contains("m/m"))) {
-                uniqueMetrics.put("Core PCE (MoM)", new MarketMetric("Core PCE (MoM)", actual, estimate, 0, MetricCategory.INFLATION));
-            } else if (title.contains("industrial production") && (title.contains("(mom") || title.contains("m/m"))) {
-                uniqueMetrics.put("Industrial Production (MoM)", new MarketMetric("Industrial Production (MoM)", actual, estimate, 0, MetricCategory.ECONOMIC_GROWTH));
-            } else if ((title.contains("michigan consumer sentiment") || title.contains("uom consumer sentiment")) && !title.contains("final")) {
-
-                // Investing.com strips the 'P' icon, so isolate Prelim by checking if it's in the first half of the month
-                String eventDateStr = node.path("date").asText("");
-                int dayOfMonth = today.getDayOfMonth();
-                try {
-                    if (!eventDateStr.isEmpty()) {
-                        // Handles ISO dates like "2026-11-06" or "2026-11-06T15:00:00Z"
-                        dayOfMonth = LocalDate.parse(eventDateStr.substring(0, 10)).getDayOfMonth();
-                    }
-                } catch (Exception ignored) {
-                    // Falls back to today's day of month
-                }
-
-                if (dayOfMonth <= 16) {
-                    uniqueMetrics.put("Prelim UoM Consumer Sentiment",
-                            new MarketMetric("Prelim UoM Consumer Sentiment", actual, estimate, 0, MetricCategory.ECONOMIC_GROWTH));
-                }
-            } else if (title.contains("ism manufacturing pmi")) {
-                uniqueMetrics.put("ISM Manufacturing PMI", new MarketMetric("ISM Manufacturing PMI", actual, estimate, 0, MetricCategory.ECONOMIC_GROWTH));
-            } else if (title.contains("ism services pmi") || title.contains("ism non-manufacturing pmi")) {
-                uniqueMetrics.put("ISM Services PMI", new MarketMetric("ISM Services PMI", actual, estimate, 0, MetricCategory.ECONOMIC_GROWTH));
-            } else if (title.contains("jolts")) {
-                uniqueMetrics.put("JOLTS Job Openings", new MarketMetric("JOLTS Job Openings", actual, estimate, 0, MetricCategory.JOB_MARKET));
-                // CPI (YoY) — match "(yoy)" as well as "y/y"
-            } else if (title.contains("cpi") && !title.contains("core") && (title.contains("(yoy)") || title.contains("y/y") || title.contains("annual"))) {
-                uniqueMetrics.put("CPI (YoY)", new MarketMetric("CPI (YoY)", actual, estimate, 0, MetricCategory.INFLATION));
-                // GDP (QoQ) — match "gdp (qoq)" while excluding GDP Price Index / GDPNow
-            } else if ((title.contains("gdp (qoq)") || title.contains("gdp q/q"))
-                    && !title.contains("price index")
-                    && !title.contains("sales")
-                    && !title.contains("gdpnow")) {
-                uniqueMetrics.put("GDP (QoQ)", new MarketMetric("GDP (QoQ)", actual, estimate, 0, MetricCategory.ECONOMIC_GROWTH));
-            }
-        }
-
-        System.out.println("[SYSTEM] Store Actor calendar parsed successfully. USD metrics captured: " + uniqueMetrics.size());
-        return new ArrayList<>(uniqueMetrics.values());
+        return events;
     }
 
-    // This is meant to clean up the strings
+    private void parseUsdMetric(Map<String, MarketMetric> map, JsonNode node, String title,
+                                double actual, double estimate, LocalDate today) {
+        if (title.contains("adp") && title.contains("employment") && !title.contains("weekly")) {
+            putMetric(map, "USD", "ADP Private Employment", actual, estimate, MetricCategory.JOB_MARKET);
+        } else if ((title.contains("nonfarm payrolls") || title.contains("non-farm employment change")) && !title.contains("private")) {
+            putMetric(map, "USD", "NFP (Jobs)", actual, estimate, MetricCategory.JOB_MARKET);
+        } else if (title.contains("unemployment rate")) {
+            putMetric(map, "USD", "Unemployment Rate", actual, estimate, MetricCategory.JOB_MARKET);
+        } else if (title.contains("retail sales") && !title.contains("core") && !title.contains("ex ") && !title.contains("control") && !title.contains("(yoy)")) {
+            putMetric(map, "USD", "Retail Sales (MoM)", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if ((title.contains("unemployment claims") || title.contains("jobless claims")) && !title.contains("4-week") && !title.contains("continuing")) {
+            putMetric(map, "USD", "Initial Jobless Claims", actual, estimate, MetricCategory.JOB_MARKET);
+        } else if (title.contains("ppi") && !title.contains("core") && !title.contains("ex") && (title.contains("(mom)") || title.contains("m/m"))) {
+            putMetric(map, "USD", "PPI (MoM)", actual, estimate, MetricCategory.INFLATION);
+        } else if (title.contains("average hourly earnings") || (title.contains("wage") && title.contains("m/m"))) {
+            putMetric(map, "USD", "Wage Growth (MoM)", actual, estimate, MetricCategory.INFLATION);
+        } else if (title.contains("core pce price index") && (title.contains("(mom)") || title.contains("m/m"))) {
+            putMetric(map, "USD", "Core PCE (MoM)", actual, estimate, MetricCategory.INFLATION);
+        } else if (title.contains("industrial production") && (title.contains("(mom") || title.contains("m/m"))) {
+            putMetric(map, "USD", "Industrial Production (MoM)", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if ((title.contains("michigan consumer sentiment") || title.contains("uom consumer sentiment")) && !title.contains("final")) {
+            String eventDateStr = node.path("date").asText("");
+            int dayOfMonth = today.getDayOfMonth();
+            try {
+                if (!eventDateStr.isEmpty()) {
+                    dayOfMonth = LocalDate.parse(eventDateStr.substring(0, 10)).getDayOfMonth();
+                }
+            } catch (Exception ignored) {}
+
+            if (dayOfMonth <= 16) {
+                putMetric(map, "USD", "Prelim UoM Consumer Sentiment", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+            }
+        } else if (title.contains("ism manufacturing pmi")) {
+            putMetric(map, "USD", "ISM Manufacturing PMI", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if (title.contains("ism services pmi") || title.contains("ism non-manufacturing pmi")) {
+            putMetric(map, "USD", "ISM Services PMI", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if (title.contains("jolts")) {
+            putMetric(map, "USD", "JOLTS Job Openings", actual, estimate, MetricCategory.JOB_MARKET);
+        } else if (title.contains("cpi") && !title.contains("core") && (title.contains("(yoy)") || title.contains("y/y") || title.contains("annual"))) {
+            putMetric(map, "USD", "CPI (YoY)", actual, estimate, MetricCategory.INFLATION);
+        } else if ((title.contains("gdp (qoq)") || title.contains("gdp q/q"))
+                && !title.contains("price index") && !title.contains("sales") && !title.contains("gdpnow")) {
+            putMetric(map, "USD", "GDP (QoQ)", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        }
+    }
+
+    private void parseEurMetric(Map<String, MarketMetric> map, String country, String title,
+                                double actual, double estimate) {
+        // Germany-only proxy metric
+        if ("germany".equals(country)) {
+            if (title.contains("german unemployment change")) {
+                putMetric(map, "EUR", "German Unemployment Change", actual, estimate, MetricCategory.JOB_MARKET);
+            }
+            return;
+        }
+
+        // Euro Zone metrics (12 events)
+        if (title.contains("services pmi")) {
+            putMetric(map, "EUR", "HCOB Services PMI", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if (title.contains("manufacturing pmi")) {
+            putMetric(map, "EUR", "HCOB Manufacturing PMI", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if ((title.contains("gdp (qoq)") || title.contains("gdp q/q")) && !title.contains("price")) {
+            putMetric(map, "EUR", "GDP (QoQ)", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if (title.contains("retail sales") && (title.contains("(mom)") || title.contains("m/m"))) {
+            putMetric(map, "EUR", "Retail Sales (MoM)", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if (title.contains("consumer confidence")) {
+            putMetric(map, "EUR", "Consumer Confidence", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if (title.contains("industrial production") && (title.contains("(mom)") || title.contains("m/m"))) {
+            putMetric(map, "EUR", "Industrial Production (MoM)", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if (title.contains("unemployment rate")) {
+            putMetric(map, "EUR", "Unemployment Rate", actual, estimate, MetricCategory.JOB_MARKET);
+        } else if (title.contains("employment change") && (title.contains("(qoq)") || title.contains("q/q"))) {
+            putMetric(map, "EUR", "Employment Change (QoQ)", actual, estimate, MetricCategory.JOB_MARKET);
+        } else if (title.contains("core cpi") && (title.contains("(yoy)") || title.contains("y/y"))) {
+            putMetric(map, "EUR", "Core CPI (YoY)", actual, estimate, MetricCategory.INFLATION);
+        } else if (title.contains("cpi") && !title.contains("core") && (title.contains("(yoy)") || title.contains("y/y"))) {
+            putMetric(map, "EUR", "CPI (YoY)", actual, estimate, MetricCategory.INFLATION);
+        } else if (title.contains("ppi") && !title.contains("core") && (title.contains("(mom)") || title.contains("m/m"))) {
+            putMetric(map, "EUR", "PPI (MoM)", actual, estimate, MetricCategory.INFLATION);
+        } else if (title.contains("wages") && (title.contains("(yoy)") || title.contains("y/y"))) {
+            putMetric(map, "EUR", "Wages in Euro Zone (YoY)", actual, estimate, MetricCategory.INFLATION);
+        }
+    }
+
+    private void putMetric(Map<String, MarketMetric> map, String currency, String name,
+                           double actual, double estimate, MetricCategory category) {
+        map.put(currency + ":" + name, new MarketMetric(currency, name, actual, estimate, 0, category));
+    }
+
     private String cleanString(String input) {
         if (input == null) return "";
         return input.replace('\u00A0', ' ')
