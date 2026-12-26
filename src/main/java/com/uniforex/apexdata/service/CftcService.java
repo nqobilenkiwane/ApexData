@@ -37,6 +37,7 @@ public class CftcService {
     private static final Map<String, String> SYMBOL_TO_CONTRACT_CODE = new LinkedHashMap<>();
     static {
         SYMBOL_TO_CONTRACT_CODE.put("DXY", "098662");
+        SYMBOL_TO_CONTRACT_CODE.put("EUR", "099741");
         SYMBOL_TO_CONTRACT_CODE.put("NAS100", "20974%2B");
         SYMBOL_TO_CONTRACT_CODE.put("US30", "12460%2B");
         SYMBOL_TO_CONTRACT_CODE.put("SPX", "13874A");
@@ -57,7 +58,11 @@ public class CftcService {
     }
 
     public List<MarketMetric> fetchInstitutionalData() {
-        return fetchCotMetrics("098662");
+        return fetchCotMetrics("USD", "098662");
+    }
+
+    public List<MarketMetric> fetchEurInstitutionalData() {
+        return fetchCotMetrics("EUR", "099741");
     }
 
     public List<MarketMetric> fetchGoldInstitutionalData() {
@@ -85,6 +90,10 @@ public class CftcService {
     }
 
     private List<MarketMetric> fetchCotMetrics(String contractCode) {
+        return fetchCotMetrics("USD", contractCode);
+    }
+
+    private List<MarketMetric> fetchCotMetrics(String currency, String contractCode) {
         try {
             String url = "https://publicreporting.cftc.gov/resource/6dca-aqww.json?cftc_contract_market_code="
                     + contractCode + "&$order=report_date_as_yyyy_mm_dd%20DESC&$limit=2";
@@ -120,9 +129,9 @@ public class CftcService {
             double previousNet = prevLong - prevShort;
 
             return Arrays.asList(
-                    new MarketMetric("COT Net Positioning", currentNet, 0.0, 0, MetricCategory.INSTITUTIONAL_ACTIVITY),
-                    new MarketMetric("COT WoW Delta", currentNet, previousNet, 0, MetricCategory.INSTITUTIONAL_ACTIVITY),
-                    new MarketMetric("COT Long Percentage", currentLongPercentage, 0.0, 0, MetricCategory.INSTITUTIONAL_ACTIVITY)
+                    new MarketMetric(currency, "COT Net Positioning", currentNet, 0.0, 0, MetricCategory.INSTITUTIONAL_ACTIVITY),
+                    new MarketMetric(currency, "COT WoW Delta", currentNet, previousNet, 0, MetricCategory.INSTITUTIONAL_ACTIVITY),
+                    new MarketMetric(currency, "COT Long Percentage", currentLongPercentage, 0.0, 0, MetricCategory.INSTITUTIONAL_ACTIVITY)
             );
 
         } catch (Exception e) {

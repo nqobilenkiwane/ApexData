@@ -41,6 +41,18 @@ public class TechnicalService {
     }
 
     /**
+     * Fetches historical daily bars for Euro benchmark (EURUSD=X)
+     * and computes 200 SMA and 14 RSI natively via ta4j.
+     */
+    public AssetTechnicalData fetchEurTechnicals() {
+        try {
+            return fetchSeriesAndCalculateMetrics("EURUSD=X");
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to fetch EUR technicals from Yahoo Finance: " + e.getMessage(), e);
+        }
+    }
+
+    /**
      * Fetches historical daily bars for COMEX Gold Futures (GC=F)
      * and computes 200 SMA and 14 RSI natively via ta4j.
      */

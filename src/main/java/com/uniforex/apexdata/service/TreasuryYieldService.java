@@ -25,11 +25,16 @@ public class TreasuryYieldService {
     private static final String TREASURY_CURRENT_MONTH_XML =
             "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/current-month/par-yield-curve/view-xml/current-month.xml";
 
+    // ECB Data Portal: Euro Area AAA-rated central government spot yield curve (benchmark Bund proxy)
+    private static final String ECB_YC_BASE_URL =
+            "https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.";
+
     private static final String USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
     private final HttpClient httpClient;
     private volatile List<MarketMetric> lastKnownYields;
+    private volatile List<MarketMetric> lastKnownEurYields;
 
     public TreasuryYieldService() {
         this.httpClient = HttpClient.newBuilder()
@@ -37,6 +42,10 @@ public class TreasuryYieldService {
                 .connectTimeout(Duration.ofSeconds(15))
                 .build();
     }
+
+    // ========================================================================
+    // USD TREASURY YIELDS
+    // ========================================================================
 
     public List<MarketMetric> fetchLatestYields() throws Exception {
         Exception lastError = null;
@@ -55,7 +64,7 @@ public class TreasuryYieldService {
         try {
             double twoYearYield = fetchFredLatest("DGS2");
             double tenYearYield = fetchFredLatest("DGS10");
-            List<MarketMetric> metrics = buildMetrics(twoYearYield, tenYearYield);
+            List<MarketMetric> metrics = buildUsdMetrics(twoYearYield, tenYearYield);
             this.lastKnownYields = metrics;
             return metrics;
         } catch (Exception fredEx) {
@@ -65,15 +74,91 @@ public class TreasuryYieldService {
 
         // 3. Last resort: Cached values so Capital Flows never drops off the dashboard
         if (lastKnownYields != null) {
-            System.err.println("[Treasury Fallback] Returning cached yields after upstream error.");
+            System.err.println("[Treasury Fallback] Returning cached USD yields after upstream error.");
             return new ArrayList<>(lastKnownYields);
         }
 
         throw new RuntimeException(
-                "All Treasury yield feeds failed: " + (lastError != null ? lastError.getMessage() : "unknown error"),
+                "All USD Treasury yield feeds failed: " + (lastError != null ? lastError.getMessage() : "unknown error"),
                 lastError
         );
     }
+
+    // ========================================================================
+    // EUR AAA / BUND BENCHMARK YIELDS (ECB DATA PORTAL)
+    // ========================================================================
+
+    public List<MarketMetric> fetchEurYields() throws Exception {
+        try {
+            double twoYearYield = fetchEcbYieldLatest("SR_2Y");
+            double tenYearYield = fetchEcbYieldLatest("SR_10Y");
+            List<MarketMetric> metrics = buildEurMetrics(twoYearYield, tenYearYield);
+            this.lastKnownEurYields = metrics;
+            return metrics;
+        } catch (Exception ecbEx) {
+            System.err.println("[ECB Yield Curve Warning] " + ecbEx.getMessage());
+
+            if (lastKnownEurYields != null) {
+                System.err.println("[ECB Fallback] Returning cached EUR yields after upstream error.");
+                return new ArrayList<>(lastKnownEurYields);
+            }
+
+            throw new RuntimeException("ECB EUR yield feed failed: " + ecbEx.getMessage(), ecbEx);
+        }
+    }
+
+    private double fetchEcbYieldLatest(String maturityCode) throws Exception {
+        LocalDate startDate = LocalDate.now().minusDays(21);
+        String url = ECB_YC_BASE_URL + maturityCode + "?format=csvdata&startPeriod=" + startDate;
+
+        HttpResponse<String> response = sendRequest(url, "text/csv, text/plain;q=0.9, */*;q=0.8");
+        String body = response.body().replace("\uFEFF", "").trim();
+
+        if (response.statusCode() != 200 || body.startsWith("<")) {
+            throw new RuntimeException("ECB " + maturityCode + " HTTP " + response.statusCode() + ": " + preview(body));
+        }
+
+        String[] lines = body.split("\\r?\\n");
+        if (lines.length < 2) {
+            throw new RuntimeException("ECB " + maturityCode + " returned empty CSV.");
+        }
+
+        // Locate OBS_VALUE column index dynamically from the CSV header
+        String[] headers = lines[0].split(",");
+        int obsIndex = -1;
+        for (int i = 0; i < headers.length; i++) {
+            if ("OBS_VALUE".equalsIgnoreCase(headers[i].replace("\"", "").trim())) {
+                obsIndex = i;
+                break;
+            }
+        }
+        if (obsIndex == -1) {
+            throw new RuntimeException("ECB " + maturityCode + " CSV missing OBS_VALUE column.");
+        }
+
+        // Scan from the bottom up for the most recent valid observation
+        for (int i = lines.length - 1; i >= 1; i--) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+
+            String[] cols = line.split(",");
+            if (cols.length <= obsIndex) continue;
+
+            String val = cols[obsIndex].replace("\"", "").trim();
+            if (!val.isEmpty() && !val.equals(".")) {
+                try {
+                    return Math.round(Double.parseDouble(val) * 100.0) / 100.0;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+
+        throw new RuntimeException("No valid numeric observations in ECB " + maturityCode + " CSV.");
+    }
+
+    // ========================================================================
+    // USD HELPERS
+    // ========================================================================
 
     private List<MarketMetric> fetchFromTreasuryCurrentMonth() throws Exception {
         HttpResponse<String> response = sendRequest(
@@ -100,7 +185,7 @@ public class TreasuryYieldService {
             throw new RuntimeException("No valid 2Y/10Y entries in current-month XML (likely month rollover).");
         }
 
-        return buildMetrics(twoYearYield, tenYearYield);
+        return buildUsdMetrics(twoYearYield, tenYearYield);
     }
 
     private double fetchFredLatest(String seriesId) throws Exception {
@@ -160,13 +245,23 @@ public class TreasuryYieldService {
         return null;
     }
 
-    private List<MarketMetric> buildMetrics(double twoYearYield, double tenYearYield) {
+    private List<MarketMetric> buildUsdMetrics(double twoYearYield, double tenYearYield) {
         double yieldSpread = Math.round((tenYearYield - twoYearYield) * 100.0) / 100.0;
 
         List<MarketMetric> metrics = new ArrayList<>();
-        metrics.add(new MarketMetric("2Y Treasury Yield", twoYearYield, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
-        metrics.add(new MarketMetric("10Y Treasury Yield", tenYearYield, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
-        metrics.add(new MarketMetric("10s2s Yield Curve Spread", yieldSpread, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
+        metrics.add(new MarketMetric("USD", "2Y Treasury Yield", twoYearYield, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
+        metrics.add(new MarketMetric("USD", "10Y Treasury Yield", tenYearYield, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
+        metrics.add(new MarketMetric("USD", "10s2s Yield Curve Spread", yieldSpread, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
+        return metrics;
+    }
+
+    private List<MarketMetric> buildEurMetrics(double twoYearYield, double tenYearYield) {
+        double yieldSpread = Math.round((tenYearYield - twoYearYield) * 100.0) / 100.0;
+
+        List<MarketMetric> metrics = new ArrayList<>();
+        metrics.add(new MarketMetric("EUR", "2Y Bund Yield", twoYearYield, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
+        metrics.add(new MarketMetric("EUR", "10Y Bund Yield", tenYearYield, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
+        metrics.add(new MarketMetric("EUR", "10s2s Bund Spread", yieldSpread, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
         return metrics;
     }
 

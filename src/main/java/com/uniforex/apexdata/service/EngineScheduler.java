@@ -33,10 +33,15 @@ public class EngineScheduler {
     private final EconomicCalendarService calendarService;
     private final CompositeScoringEngine engine;
 
-    // Thread-safe caches for macro pillars.
+    // Thread-safe caches for USD macro pillars
     private List<MarketMetric> cachedInstitutionalMetrics = Collections.synchronizedList(new ArrayList<>());
     private List<MarketMetric> cachedYieldMetrics = Collections.synchronizedList(new ArrayList<>());
     private volatile TechnicalService.AssetTechnicalData cachedTechData = new TechnicalService.AssetTechnicalData(100.00, 0.920, 50.0);
+
+    // Thread-safe caches for EUR macro pillars
+    private List<MarketMetric> cachedEurInstitutionalMetrics = Collections.synchronizedList(new ArrayList<>());
+    private List<MarketMetric> cachedEurYieldMetrics = Collections.synchronizedList(new ArrayList<>());
+    private volatile TechnicalService.AssetTechnicalData cachedEurTechData = new TechnicalService.AssetTechnicalData(1.080, 1.080, 50.0);
 
     public EngineScheduler(
             CalendarEventRepository calendarRepo,
@@ -135,27 +140,50 @@ public class EngineScheduler {
     }
 
     private void refreshMacroData() {
+        // USD Pillars
         try {
             cachedInstitutionalMetrics = cftcService.fetchInstitutionalData();
         } catch (Exception e) {
-            System.err.println("[API Error] CFTC: " + e.getMessage());
+            System.err.println("[API Error] USD CFTC: " + e.getMessage());
         }
 
         try {
             cachedYieldMetrics = yieldService.fetchLatestYields();
         } catch (Exception e) {
-            System.err.println("[API Error] Treasury Yields: " + e.getMessage());
+            System.err.println("[API Error] USD Treasury Yields: " + e.getMessage());
         }
 
         try {
             cachedTechData = technicalService.fetchUsdTechnicals();
         } catch (Exception e) {
-            System.err.println("[API Error] Technicals: " + e.getMessage());
+            System.err.println("[API Error] USD Technicals: " + e.getMessage());
+        }
+
+        // EUR Pillars
+        try {
+            cachedEurInstitutionalMetrics = cftcService.fetchEurInstitutionalData();
+        } catch (Exception e) {
+            System.err.println("[API Error] EUR CFTC: " + e.getMessage());
+        }
+
+        try {
+            cachedEurYieldMetrics = yieldService.fetchEurYields();
+        } catch (Exception e) {
+            System.err.println("[API Error] EUR Bund Yields: " + e.getMessage());
+        }
+
+        try {
+            cachedEurTechData = technicalService.fetchEurTechnicals();
+        } catch (Exception e) {
+            System.err.println("[API Error] EUR Technicals: " + e.getMessage());
         }
     }
 
     private synchronized void rebuildAndScoreState(boolean recordHistoricalSnapshot) {
-        Map<String, MarketMetric> persistedState = calendarRepo.findByCurrency("USD").stream()
+        // ====================================================================
+        // 1. USD PIPELINE (Max Score: +/- 22)
+        // ====================================================================
+        Map<String, MarketMetric> persistedUsdState = calendarRepo.findByCurrency("USD").stream()
                 .collect(Collectors.toMap(
                         CalendarEventEntity::getMetricName,
                         e -> new MarketMetric(
@@ -170,7 +198,7 @@ public class EngineScheduler {
                         (existing, replacement) -> replacement
                 ));
 
-        List<MarketMetric> combinedMetrics = new ArrayList<>(persistedState.values());
+        List<MarketMetric> combinedMetrics = new ArrayList<>(persistedUsdState.values());
         combinedMetrics.addAll(cachedInstitutionalMetrics);
         combinedMetrics.addAll(cachedYieldMetrics);
 
@@ -183,6 +211,7 @@ public class EngineScheduler {
                     cachedTechData.rsi14()
             );
             scoredMetrics.add(new MarketMetric(
+                    "USD",
                     "Technical Momentum",
                     cachedTechData.currentPrice(),
                     0.0,
@@ -192,7 +221,7 @@ public class EngineScheduler {
         }
 
         int totalScore = engine.calculateTotalScore(scoredMetrics);
-        String overallBias = engine.getOverallBiasLabel(totalScore);
+        String overallBias = engine.getOverallBiasLabel(totalScore, 22);
         Map<MetricCategory, Integer> categoryScores = engine.calculateCategoryScores(scoredMetrics);
 
         if (recordHistoricalSnapshot) {
@@ -204,6 +233,62 @@ public class EngineScheduler {
         );
         stateService.setLatestSummary(summary);
 
+        // ====================================================================
+        // 2. EUR PIPELINE (Max Score: +/- 20)
+        // ====================================================================
+        Map<String, MarketMetric> persistedEurState = calendarRepo.findByCurrency("EUR").stream()
+                .collect(Collectors.toMap(
+                        CalendarEventEntity::getMetricName,
+                        e -> new MarketMetric(
+                                e.getCurrency(),
+                                e.getMetricName(),
+                                e.getActualValue(),
+                                e.getEstimateValue(),
+                                0,
+                                e.getCategory(),
+                                e.getLastUpdated()
+                        ),
+                        (existing, replacement) -> replacement
+                ));
+
+        List<MarketMetric> combinedEurMetrics = new ArrayList<>(persistedEurState.values());
+        combinedEurMetrics.addAll(cachedEurInstitutionalMetrics);
+        combinedEurMetrics.addAll(cachedEurYieldMetrics);
+
+        List<MarketMetric> scoredEurMetrics = new ArrayList<>(engine.applyScores(combinedEurMetrics));
+
+        if (cachedEurTechData != null && cachedEurTechData.currentPrice() > 0) {
+            int eurTechScore = engine.scoreTechnicals(
+                    cachedEurTechData.currentPrice(),
+                    cachedEurTechData.sma200(),
+                    cachedEurTechData.rsi14()
+            );
+            scoredEurMetrics.add(new MarketMetric(
+                    "EUR",
+                    "Technical Momentum",
+                    cachedEurTechData.currentPrice(),
+                    0.0,
+                    eurTechScore,
+                    MetricCategory.TECHNICALS
+            ));
+        }
+
+        int eurTotalScore = engine.calculateTotalScore(scoredEurMetrics);
+        String eurOverallBias = engine.getOverallBiasLabel(eurTotalScore, 20);
+        Map<MetricCategory, Integer> eurCategoryScores = engine.calculateCategoryScores(scoredEurMetrics);
+
+        if (recordHistoricalSnapshot) {
+            historyRepo.save(new HistoricalScoreEntity("EUR", eurTotalScore, eurOverallBias));
+        }
+
+        DashboardSummaryResponse eurSummary = new DashboardSummaryResponse(
+                eurTotalScore, eurOverallBias, eurCategoryScores, scoredEurMetrics
+        );
+        stateService.setLatestEurSummary(eurSummary);
+
+        // ====================================================================
+        // 3. CROSS-ASSET PIPELINES
+        // ====================================================================
         stateService.updateGoldPipeline(this.cftcService, this.technicalService, this.engine);
         stateService.updateSilverPipeline(this.cftcService, this.technicalService, this.engine);
         stateService.updateNasdaqPipeline(this.cftcService, this.technicalService, this.engine);
@@ -211,6 +296,7 @@ public class EngineScheduler {
         stateService.updateSp500Pipeline(this.cftcService, this.technicalService, this.engine);
         stateService.updateRussell2000Pipeline(this.cftcService, this.technicalService, this.engine);
 
-        System.out.printf("[SYSTEM] Dashboard State Rebuilt. USD Score (%+d / %s).\n", totalScore, overallBias);
+        System.out.printf("[SYSTEM] Dashboard State Rebuilt. USD (%+d / %s) | EUR (%+d / %s).\n",
+                totalScore, overallBias, eurTotalScore, eurOverallBias);
     }
 }

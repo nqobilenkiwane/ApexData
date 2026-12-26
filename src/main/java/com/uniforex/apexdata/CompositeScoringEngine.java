@@ -67,6 +67,15 @@ public class CompositeScoringEngine {
                         else if (pct <= 45) score = -1;
                         else score = 0;
                         break;
+                    case "10Y Bund Yield":
+                        score = scoreAbsoluteYield(m.actualValue(), 2.75);
+                        break;
+                    case "2Y Bund Yield":
+                        score = scoreAbsoluteYield(m.actualValue(), 2.50);
+                        break;
+                    case "10s2s Bund Spread":
+                        score = scoreYieldCurve(m.actualValue());
+                        break;
                     default:
                         score = 0;
                 }

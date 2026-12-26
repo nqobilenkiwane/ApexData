@@ -20,6 +20,7 @@ import java.util.Map;
 public class DashboardStateService {
 
     private DashboardSummaryResponse latestSummary;
+    private DashboardSummaryResponse latestEurSummary;
     private GoldSummaryResponse latestGoldSummary;
     private GoldSummaryResponse latestSilverSummary;
     private GoldSummaryResponse latestNasdaqSummary;
@@ -32,6 +33,9 @@ public class DashboardStateService {
 
     public DashboardSummaryResponse getLatestSummary() { return latestSummary; }
     public void setLatestSummary(DashboardSummaryResponse latestSummary) { this.latestSummary = latestSummary; }
+
+    public DashboardSummaryResponse getLatestEurSummary() { return latestEurSummary; }
+    public void setLatestEurSummary(DashboardSummaryResponse latestEurSummary) { this.latestEurSummary = latestEurSummary; }
 
     public GoldSummaryResponse getLatestGoldSummary() { return latestGoldSummary; }
     public void setLatestGoldSummary(GoldSummaryResponse latestGoldSummary) { this.latestGoldSummary = latestGoldSummary; }
@@ -463,6 +467,11 @@ public class DashboardStateService {
         String currentBias = latestSummary.overallBias();
         historicalScoreRepository.save(new HistoricalScoreEntity("USD", currentScore, currentBias));
         System.out.println("USD EOD Snapshot saved successfully: " + currentScore + " (" + currentBias + ")");
+
+        if (latestEurSummary != null) {
+            historicalScoreRepository.save(new HistoricalScoreEntity("EUR", latestEurSummary.totalScore(), latestEurSummary.overallBias()));
+            System.out.println("EUR EOD Snapshot saved successfully: " + latestEurSummary.totalScore() + " (" + latestEurSummary.overallBias() + ")");
+        }
 
         if (latestGoldSummary != null) {
             historicalScoreRepository.save(new HistoricalScoreEntity("XAUUSD", latestGoldSummary.totalScore(), latestGoldSummary.biasLabel()));

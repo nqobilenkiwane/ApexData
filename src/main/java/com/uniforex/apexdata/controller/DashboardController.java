@@ -47,10 +47,26 @@ public class DashboardController {
         }
     }
 
+    @GetMapping("/eur")
+    public ResponseEntity<?> getEurSummary() {
+        try {
+            DashboardSummaryResponse eurSummary = stateService.getLatestEurSummary();
+            if (eurSummary == null) {
+                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                        .body("EUR engine has not completed first cycle yet.");
+            }
+            return ResponseEntity.ok(eurSummary);
+        } catch (Exception e) {
+            System.err.println("[CRITICAL ERROR] Failed to fetch EUR summary:");
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body("Error: " + e.getMessage());
+        }
+    }
+
     @GetMapping("/gold")
     public ResponseEntity<?> getGoldSummary() {
         try {
-            // Updated to use the specific DTO
             GoldSummaryResponse goldSummary = stateService.getLatestGoldSummary();
             if (goldSummary == null) {
                 return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
