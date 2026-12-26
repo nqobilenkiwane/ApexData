@@ -5,6 +5,7 @@ import { CotSummaryView, CotHistoryView } from './CotReportViews'
 
 function App() {
   const [summary, setSummary] = useState(null)
+  const [eurSummary, setEurSummary] = useState(null)
   const [history, setHistory] = useState([])
   const [shifts, setShifts] = useState([])
   const [goldSummary, setGoldSummary] = useState(null)
@@ -31,6 +32,7 @@ function App() {
         if (!res.ok) throw new Error(`Summary API failed with status ${res.status}`);
         return res.json();
       }),
+      fetch(`${baseUrl}/api/dashboard/eur`).then(res => res.ok ? res.json() : null).catch(() => null),
       fetch(`${baseUrl}/api/dashboard/history`).then(res => {
         if (!res.ok) throw new Error(`History API failed with status ${res.status}`);
         return res.json();
@@ -46,8 +48,9 @@ function App() {
       fetch(`${baseUrl}/api/dashboard/sp500`).then(res => res.ok ? res.json() : null).catch(() => null),
       fetch(`${baseUrl}/api/dashboard/russell2000`).then(res => res.ok ? res.json() : null).catch(() => null)
     ])
-      .then(([summaryData, historyData, shiftsData, goldData, silverData, nasdaqData, dowData, sp500Data, russellData]) => {
+      .then(([summaryData, eurData, historyData, shiftsData, goldData, silverData, nasdaqData, dowData, sp500Data, russellData]) => {
         setSummary(summaryData);
+        setEurSummary(eurData);
         setShifts(Array.isArray(shiftsData) ? shiftsData : []);
         setGoldSummary(goldData);
         setSilverSummary(silverData);
@@ -101,7 +104,8 @@ function App() {
 
   const INVERTED_SHIFT_METRICS = [
     'unemployment rate',
-    'initial jobless claims'
+    'initial jobless claims',
+    'unemployment change'
   ];
 
   const getShiftActualColor = (shift) => {
@@ -114,9 +118,9 @@ function App() {
     }
 
     const isInverted = INVERTED_SHIFT_METRICS.some(m => name.includes(m));
-    const isUsdBullish = isInverted ? actual < estimate : actual > estimate;
+    const isBullish = isInverted ? actual < estimate : actual > estimate;
 
-    return isUsdBullish ? '#00ff88' : '#ff3366';
+    return isBullish ? '#00ff88' : '#ff3366';
   };
 
   const formatCategory = (cat) => {
@@ -165,6 +169,7 @@ function App() {
   // Build & sort Asset Rankings (Most Bullish -> Most Bearish)
   const rankedAssets = [
     { id: 'DXY', symbol: 'DXY', name: 'US Dollar', data: summary },
+    { id: 'EUR', symbol: 'EUR', name: 'Euro', data: eurSummary },
     { id: 'XAUUSD', symbol: 'XAUUSD', name: 'Gold', data: goldSummary },
     { id: 'XAGUSD', symbol: 'XAGUSD', name: 'Silver', data: silverSummary },
     { id: 'NAS100', symbol: 'NAS100', name: 'Nasdaq 100', data: nasdaqSummary },
@@ -182,6 +187,7 @@ function App() {
     .sort((a, b) => b.score - a.score);
 
   let activeSummaryData = summary;
+  if (activeAsset === 'EUR') activeSummaryData = eurSummary;
   if (activeAsset === 'XAUUSD') activeSummaryData = goldSummary;
   if (activeAsset === 'XAGUSD') activeSummaryData = silverSummary;
   if (activeAsset === 'NAS100') activeSummaryData = nasdaqSummary;
@@ -193,7 +199,13 @@ function App() {
   const activeBias = activeSummaryData?.biasLabel || activeSummaryData?.overallBias || 'NEUTRAL';
 
   let activePillars = [];
-  if (activeAsset === 'XAUUSD' && goldSummary) {
+  if (activeAsset === 'EUR' && eurSummary) {
+    activePillars = [
+      { name: 'Economic Health', score: (eurSummary.categoryScores?.ECONOMIC_GROWTH || 0) + (eurSummary.categoryScores?.JOB_MARKET || 0) + (eurSummary.categoryScores?.INFLATION || 0) },
+      { name: 'Positioning & Flows', score: (eurSummary.categoryScores?.CAPITAL_FLOWS || 0) + (eurSummary.categoryScores?.INSTITUTIONAL_ACTIVITY || 0) },
+      { name: 'Technical Momentum', score: (eurSummary.categoryScores?.TECHNICALS || 0) }
+    ];
+  } else if (activeAsset === 'XAUUSD' && goldSummary) {
     activePillars = [
       { name: 'USD Macro Inversion', score: goldSummary.invertedMacroBaseline ?? goldSummary.macroHealth ?? 0 },
       { name: 'Positioning & Flows', score: goldSummary.cotScore ?? goldSummary.positioningAndFlows ?? 0 },
@@ -253,7 +265,8 @@ function App() {
   });
   const activeHistory = Array.from(dailyMap.values());
 
-  const chartTitle = activeAsset === 'XAUUSD' ? 'GOLD MACRO TREND' :
+  const chartTitle = activeAsset === 'EUR' ? 'EUR MACRO TREND' :
+                     activeAsset === 'XAUUSD' ? 'GOLD MACRO TREND' :
                      activeAsset === 'XAGUSD' ? 'SILVER MACRO TREND' :
                      activeAsset === 'NAS100' ? 'NASDAQ 100 MACRO TREND' :
                      activeAsset === 'US30' ? 'US30 MACRO TREND' :
@@ -394,6 +407,7 @@ function App() {
                     style={styles.dropdown}
                   >
                     <option value="DXY" style={{ backgroundColor: '#111111' }}>US DOLLAR (DXY)</option>
+                    {eurSummary && <option value="EUR" style={{ backgroundColor: '#111111' }}>EURO (EUR)</option>}
                     {goldSummary && <option value="XAUUSD" style={{ backgroundColor: '#111111' }}>GOLD (XAUUSD)</option>}
                     {silverSummary && <option value="XAGUSD" style={{ backgroundColor: '#111111' }}>SILVER (XAGUSD)</option>}
                     {nasdaqSummary && <option value="NAS100" style={{ backgroundColor: '#111111' }}>NASDAQ 100</option>}
@@ -499,7 +513,7 @@ function App() {
               })}
             </div>
           </>
-) : activePage === 'rankings' ? (
+        ) : activePage === 'rankings' ? (
           /* ASSET RANKINGS PAGE */
           <div style={styles.shiftsContainer}>
             <div style={styles.cardHeader}>
@@ -608,7 +622,7 @@ function App() {
 
             {shifts.length === 0 ? (
               <div style={styles.emptyShifts}>
-                No macro shifts recorded yet this week. New US economic releases will appear here as they print.
+                No macro shifts recorded yet this week. New economic releases will appear here as they print.
               </div>
             ) : (
               <div style={styles.tableWrapper}>
