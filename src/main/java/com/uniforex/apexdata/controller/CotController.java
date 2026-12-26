@@ -31,7 +31,7 @@ public class CotController {
         return cftcService.getCotHistory(symbol, Math.min(limit, 156));
     }
 
-    // Trigger manually once after deploy (or wire into your Friday CFTC scheduler.)
+    // Trigger manually once after deploy (or wire into your Friday CFTC scheduler)
     @PostMapping("/sync")
     public ResponseEntity<?> syncCot(@RequestParam(defaultValue = "52") int weeks) {
         cftcService.syncHistoricalCotReports(weeks);
