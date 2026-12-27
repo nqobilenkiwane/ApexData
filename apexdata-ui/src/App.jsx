@@ -7,6 +7,7 @@ import ForexScorecardView from './ForexScorecardView'
 function App() {
   const [summary, setSummary] = useState(null)
   const [eurSummary, setEurSummary] = useState(null)
+  const [eurUsdSummary, setEurUsdSummary] = useState(null)
   const [history, setHistory] = useState([])
   const [shifts, setShifts] = useState([])
   const [goldSummary, setGoldSummary] = useState(null)
@@ -26,6 +27,10 @@ function App() {
   const [cotMenuOpen, setCotMenuOpen] = useState(true)
   const [cotSymbol, setCotSymbol] = useState('XAUUSD')
 
+  // Asset Rankings filter state
+  const [categoryFilter, setCategoryFilter] = useState('ALL')
+  const [biasFilter, setBiasFilter] = useState('ALL')
+
   useEffect(() => {
     const baseUrl = 'https://apexdata-production-dc24.up.railway.app';
 
@@ -35,6 +40,7 @@ function App() {
         return res.json();
       }),
       fetch(`${baseUrl}/api/dashboard/eur`).then(res => res.ok ? res.json() : null).catch(() => null),
+      fetch(`${baseUrl}/api/dashboard/pair/EURUSD`).then(res => res.ok ? res.json() : null).catch(() => null),
       fetch(`${baseUrl}/api/dashboard/history`).then(res => {
         if (!res.ok) throw new Error(`History API failed with status ${res.status}`);
         return res.json();
@@ -50,9 +56,10 @@ function App() {
       fetch(`${baseUrl}/api/dashboard/sp500`).then(res => res.ok ? res.json() : null).catch(() => null),
       fetch(`${baseUrl}/api/dashboard/russell2000`).then(res => res.ok ? res.json() : null).catch(() => null)
     ])
-      .then(([summaryData, eurData, historyData, shiftsData, goldData, silverData, nasdaqData, dowData, sp500Data, russellData]) => {
+      .then(([summaryData, eurData, eurUsdData, historyData, shiftsData, goldData, silverData, nasdaqData, dowData, sp500Data, russellData]) => {
         setSummary(summaryData);
         setEurSummary(eurData);
+        setEurUsdSummary(eurUsdData);
         setShifts(Array.isArray(shiftsData) ? shiftsData : []);
         setGoldSummary(goldData);
         setSilverSummary(silverData);
@@ -168,25 +175,60 @@ function App() {
     'TECHNICALS'
   ];
 
-  // Build & sort Asset Rankings (Most Bullish -> Most Bearish)
-  const rankedAssets = [
-    { id: 'DXY', symbol: 'DXY', name: 'US Dollar', data: summary },
-    { id: 'EUR', symbol: 'EUR', name: 'Euro', data: eurSummary },
-    { id: 'XAUUSD', symbol: 'XAUUSD', name: 'Gold', data: goldSummary },
-    { id: 'XAGUSD', symbol: 'XAGUSD', name: 'Silver', data: silverSummary },
-    { id: 'NAS100', symbol: 'NAS100', name: 'Nasdaq 100', data: nasdaqSummary },
-    { id: 'US30', symbol: 'US30', name: 'Dow Jones', data: dowSummary },
-    { id: 'SPX', symbol: 'SPX', name: 'S&P 500', data: sp500Summary },
-    { id: 'RUT', symbol: 'RUT', name: 'Russell 2000', data: russell2000Summary }
+  const CATEGORY_FILTERS = [
+    { id: 'ALL', label: 'All' },
+    { id: 'FOREX', label: 'Forex Pairs' },
+    { id: 'CURRENCIES', label: 'Currencies' },
+    { id: 'METALS', label: 'Metals' },
+    { id: 'INDICES', label: 'Indices' }
+  ];
+
+  const BIAS_FILTERS = [
+    { id: 'ALL', label: 'All' },
+    { id: 'HIDE_NEUTRAL', label: 'Hide Neutral' },
+    { id: 'STRONG_ONLY', label: 'Strong Only' },
+    { id: 'BULLISH', label: 'Bullish' },
+    { id: 'BEARISH', label: 'Bearish' }
+  ];
+
+  // Map PairScorecardResponse.categories array into the same categoryScores map
+  const mapPairCategories = (pairData) => {
+    if (!pairData?.categories) return {};
+    return pairData.categories.reduce((acc, c) => {
+      acc[c.category] = c.rawSpread ?? c.normalizedScore ?? 0;
+      return acc;
+    }, {});
+  };
+
+  // Build, filter & sort Asset Rankings (Most Bullish -> Most Bearish)
+  const allRankedAssets = [
+    { id: 'EURUSD', symbol: 'EUR/USD', name: 'Euro / US Dollar', assetClass: 'FOREX', isPair: true, data: eurUsdSummary },
+    { id: 'DXY', symbol: 'DXY', name: 'US Dollar', assetClass: 'CURRENCIES', isPair: false, data: summary },
+    { id: 'EUR', symbol: 'EUR', name: 'Euro', assetClass: 'CURRENCIES', isPair: false, data: eurSummary },
+    { id: 'XAUUSD', symbol: 'XAUUSD', name: 'Gold', assetClass: 'METALS', isPair: false, data: goldSummary },
+    { id: 'XAGUSD', symbol: 'XAGUSD', name: 'Silver', assetClass: 'METALS', isPair: false, data: silverSummary },
+    { id: 'NAS100', symbol: 'NAS100', name: 'Nasdaq 100', assetClass: 'INDICES', isPair: false, data: nasdaqSummary },
+    { id: 'US30', symbol: 'US30', name: 'Dow Jones', assetClass: 'INDICES', isPair: false, data: dowSummary },
+    { id: 'SPX', symbol: 'SPX', name: 'S&P 500', assetClass: 'INDICES', isPair: false, data: sp500Summary },
+    { id: 'RUT', symbol: 'RUT', name: 'Russell 2000', assetClass: 'INDICES', isPair: false, data: russell2000Summary }
   ]
     .filter(asset => asset.data !== null)
     .map(asset => ({
       ...asset,
       score: asset.data.totalScore ?? 0,
       bias: asset.data.biasLabel || asset.data.overallBias || 'NEUTRAL',
-      cats: asset.data.categoryScores || {}
+      cats: asset.isPair ? mapPairCategories(asset.data) : (asset.data.categoryScores || {})
     }))
     .sort((a, b) => b.score - a.score);
+
+  const rankedAssets = allRankedAssets.filter(asset => {
+    if (categoryFilter !== 'ALL' && asset.assetClass !== categoryFilter) return false;
+    if (biasFilter === 'HIDE_NEUTRAL' && asset.score > -4 && asset.score < 4) return false;
+    if (biasFilter === 'STRONG_ONLY' && asset.score > -10 && asset.score < 10) return false;
+    if (biasFilter === 'BULLISH' && asset.score < 4) return false;
+    if (biasFilter === 'BEARISH' && asset.score > -4) return false;
+    return true;
+  });
 
   let activeSummaryData = summary;
   if (activeAsset === 'EUR') activeSummaryData = eurSummary;
@@ -563,87 +605,138 @@ function App() {
           <div style={styles.shiftsContainer}>
             <div style={styles.cardHeader}>
               <h2 style={styles.cardTitle}>ASSET RANKINGS</h2>
-              <span style={{ color: '#888888', fontSize: '0.85rem' }}>Click any asset to inspect full breakdown</span>
+              <span style={{ color: '#888888', fontSize: '0.85rem' }}>
+                Showing {rankedAssets.length} of {allRankedAssets.length} · Click any row to inspect
+              </span>
             </div>
 
-            <div style={styles.tableWrapper}>
-              <table style={styles.table}>
-                <thead>
-                  <tr style={styles.tableHeaderRow}>
-                    <th style={styles.th}>Rank</th>
-                    <th style={styles.th}>Asset</th>
-                    <th style={styles.th}>Bias</th>
-                    <th style={styles.thCenter}>Growth</th>
-                    <th style={styles.thCenter}>Jobs</th>
-                    <th style={styles.thCenter}>Inflation</th>
-                    <th style={styles.thCenter}>COT</th>
-                    <th style={styles.thCenter}>Yields</th>
-                    <th style={styles.thCenter}>Techs</th>
-                    <th style={styles.thRight}>Composite</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rankedAssets.map((asset, index) => {
-                    const isHovered = hoveredRow === asset.id;
-                    return (
-                      <tr
-                        key={asset.id}
-                        onClick={() => {
-                          setActiveAsset(asset.id);
-                          setActivePage('dashboard');
-                        }}
-                        onMouseEnter={() => setHoveredRow(asset.id)}
-                        onMouseLeave={() => setHoveredRow(null)}
-                        style={{
-                          ...styles.tableRow,
-                          cursor: 'pointer',
-                          backgroundColor: isHovered ? '#18181D' : 'transparent',
-                          transition: 'background-color 0.15s ease'
-                        }}
-                      >
-                        <td style={styles.tdMuted}>#{index + 1}</td>
-                        <td style={styles.tdBold}>
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span>{asset.symbol}</span>
-                            <span style={{ color: '#71717A', fontSize: '0.78rem', fontWeight: '400' }}>{asset.name}</span>
-                          </div>
-                        </td>
-                        <td style={styles.td}>
-                          <span style={{
-                            ...styles.biasPill,
-                            color: getCompositeScoreColor(asset.score),
-                            borderColor: getCompositeScoreColor(asset.score)
-                          }}>
-                            {asset.bias}
-                          </span>
-                        </td>
-                        {CATEGORY_ORDER.map(cat => {
-                          const val = asset.cats[cat] ?? 0;
-                          return (
-                            <td key={cat} style={styles.tdCenter}>
-                              <span style={{
-                                ...styles.catPill,
-                                color: getMetricScoreColor(val),
-                                backgroundColor: getScoreBg(val)
-                              }}>
-                                {formatSigned(val)}
-                              </span>
-                            </td>
-                          );
-                        })}
-                        <td style={{
-                          ...styles.tdRightBold,
-                          fontSize: '1.15rem',
-                          color: getCompositeScoreColor(asset.score)
-                        }}>
-                          {formatSigned(asset.score)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            {/* FILTER BAR */}
+            <div style={styles.filterBar}>
+              <div style={styles.filterGroup}>
+                <span style={styles.filterLabel}>Category</span>
+                <div style={styles.pillRow}>
+                  {CATEGORY_FILTERS.map(f => (
+                    <button
+                      key={f.id}
+                      onClick={() => setCategoryFilter(f.id)}
+                      style={{
+                        ...styles.filterPill,
+                        ...(categoryFilter === f.id ? styles.filterPillActive : {})
+                      }}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={styles.filterGroup}>
+                <span style={styles.filterLabel}>Bias</span>
+                <div style={styles.pillRow}>
+                  {BIAS_FILTERS.map(f => (
+                    <button
+                      key={f.id}
+                      onClick={() => setBiasFilter(f.id)}
+                      style={{
+                        ...styles.filterPill,
+                        ...(biasFilter === f.id ? styles.filterPillActive : {})
+                      }}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
+
+            {rankedAssets.length === 0 ? (
+              <div style={styles.emptyShifts}>
+                No assets match the selected filters.
+              </div>
+            ) : (
+              <div style={styles.tableWrapper}>
+                <table style={styles.table}>
+                  <thead>
+                    <tr style={styles.tableHeaderRow}>
+                      <th style={styles.th}>Rank</th>
+                      <th style={styles.th}>Asset</th>
+                      <th style={styles.th}>Bias</th>
+                      <th style={styles.thCenter}>Growth</th>
+                      <th style={styles.thCenter}>Jobs</th>
+                      <th style={styles.thCenter}>Inflation</th>
+                      <th style={styles.thCenter}>COT</th>
+                      <th style={styles.thCenter}>Yields</th>
+                      <th style={styles.thCenter}>Techs</th>
+                      <th style={styles.thRight}>Composite</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rankedAssets.map((asset, index) => {
+                      const isHovered = hoveredRow === asset.id;
+                      return (
+                        <tr
+                          key={asset.id}
+                          onClick={() => {
+                            if (asset.isPair) {
+                              setActivePage('forex-scorecard');
+                            } else {
+                              setActiveAsset(asset.id);
+                              setActivePage('dashboard');
+                            }
+                          }}
+                          onMouseEnter={() => setHoveredRow(asset.id)}
+                          onMouseLeave={() => setHoveredRow(null)}
+                          style={{
+                            ...styles.tableRow,
+                            cursor: 'pointer',
+                            backgroundColor: isHovered ? '#18181D' : 'transparent',
+                            transition: 'background-color 0.15s ease'
+                          }}
+                        >
+                          <td style={styles.tdMuted}>#{index + 1}</td>
+                          <td style={styles.tdBold}>
+                            <div style={{ display: 'flex', flexDirection: 'column' }}>
+                              <span>{asset.symbol}</span>
+                              <span style={{ color: '#71717A', fontSize: '0.78rem', fontWeight: '400' }}>{asset.name}</span>
+                            </div>
+                          </td>
+                          <td style={styles.td}>
+                            <span style={{
+                              ...styles.biasPill,
+                              color: getCompositeScoreColor(asset.score),
+                              borderColor: getCompositeScoreColor(asset.score)
+                            }}>
+                              {asset.bias}
+                            </span>
+                          </td>
+                          {CATEGORY_ORDER.map(cat => {
+                            const val = asset.cats[cat] ?? 0;
+                            return (
+                              <td key={cat} style={styles.tdCenter}>
+                                <span style={{
+                                  ...styles.catPill,
+                                  color: getMetricScoreColor(val),
+                                  backgroundColor: getScoreBg(val)
+                                }}>
+                                  {formatSigned(val)}
+                                </span>
+                              </td>
+                            );
+                          })}
+                          <td style={{
+                            ...styles.tdRightBold,
+                            fontSize: '1.15rem',
+                            color: getCompositeScoreColor(asset.score)
+                          }}>
+                            {formatSigned(asset.score)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         ) : activePage === 'cot-summary' ? (
           <CotSummaryView
@@ -749,6 +842,12 @@ const styles = {
   metricScore: { fontWeight: 'bold', fontSize: '1.1rem', minWidth: '35px', textAlign: 'right' },
   shiftsContainer: { maxWidth: '1200px', margin: '0 auto', backgroundColor: '#111111', borderRadius: '8px', padding: '25px', border: '1px solid #222222' },
   emptyShifts: { color: '#888888', textAlign: 'center', padding: '60px 20px', fontSize: '0.95rem' },
+  filterBar: { display: 'flex', flexWrap: 'wrap', gap: '20px', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', padding: '14px 16px', backgroundColor: '#0B0B0D', borderRadius: '6px', border: '1px solid #1E1E24' },
+  filterGroup: { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' },
+  filterLabel: { fontSize: '0.75rem', fontWeight: '700', color: '#71717A', textTransform: 'uppercase', letterSpacing: '0.8px' },
+  pillRow: { display: 'flex', gap: '6px', flexWrap: 'wrap' },
+  filterPill: { backgroundColor: '#141418', color: '#A1A1AA', border: '1px solid #26262E', borderRadius: '999px', padding: '6px 12px', fontSize: '0.8rem', fontWeight: '600', cursor: 'pointer', transition: 'all 0.15s ease' },
+  filterPillActive: { backgroundColor: 'rgba(37, 99, 235, 0.2)', color: '#FFFFFF', borderColor: '#2563EB' },
   tableWrapper: { overflowX: 'auto' },
   table: { width: '100%', borderCollapse: 'collapse', fontSize: '0.92rem' },
   tableHeaderRow: { borderBottom: '1px solid #222222', color: '#888888', textTransform: 'uppercase', fontSize: '0.78rem', letterSpacing: '0.8px' },
