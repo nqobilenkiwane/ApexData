@@ -7,6 +7,15 @@ const PAIRS = [
   { code: 'EURUSD', label: 'EUR / USD' }
 ]
 
+const CATEGORY_ORDER = [
+  'ECONOMIC_GROWTH',
+  'JOB_MARKET',
+  'INFLATION',
+  'INSTITUTIONAL_ACTIVITY',
+  'CAPITAL_FLOWS',
+  'TECHNICALS'
+]
+
 const formatCategory = (cat) =>
   cat ? cat.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase()) : ''
 
@@ -54,6 +63,10 @@ export default function ForexScorecardView() {
   if (!data) {
     return <div style={styles.loading}>Failed to load {selectedPair} data.</div>
   }
+
+  const sortedCategories = [...data.categories].sort(
+    (a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category)
+  )
 
   return (
     <>
@@ -104,7 +117,7 @@ export default function ForexScorecardView() {
       </header>
 
       <div style={styles.grid}>
-        {data.categories.map((cat) => (
+        {sortedCategories.map((cat) => (
           <div key={cat.category} style={styles.card}>
             <div style={styles.cardHeader}>
               <div>
