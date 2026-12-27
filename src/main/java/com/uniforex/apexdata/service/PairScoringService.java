@@ -1,6 +1,5 @@
 package com.uniforex.apexdata.service;
 
-import com.uniforex.apexdata.CompositeScoringEngine;
 import com.uniforex.apexdata.model.MarketMetric;
 import com.uniforex.apexdata.model.MetricCategory;
 import com.uniforex.apexdata.model.dto.DashboardSummaryResponse;
@@ -17,8 +16,6 @@ import java.util.Map;
 @Service
 public class PairScoringService {
 
-    private static final int PAIR_MAX_SCORE = 12;
-
     private static final List<MetricCategory> COMPARISON_CATEGORIES = List.of(
             MetricCategory.ECONOMIC_GROWTH,
             MetricCategory.JOB_MARKET,
@@ -27,11 +24,9 @@ public class PairScoringService {
     );
 
     private final DashboardStateService stateService;
-    private final CompositeScoringEngine engine;
 
-    public PairScoringService(DashboardStateService stateService, CompositeScoringEngine engine) {
+    public PairScoringService(DashboardStateService stateService) {
         this.stateService = stateService;
-        this.engine = engine;
     }
 
     public PairScorecardResponse getPairScorecard(String rawPair) {
@@ -55,12 +50,11 @@ public class PairScoringService {
         int flowsAndCotScore = 0;
         int technicalScore = 0;
 
-        // 1. Normalized Base vs. Quote Comparisons (-2 to +2 each)
+        // 1. Raw Base vs. Quote Spreads
         for (MetricCategory cat : COMPARISON_CATEGORIES) {
             int baseCatScore = getCategoryScore(baseSummary, cat);
             int quoteCatScore = getCategoryScore(quoteSummary, cat);
             int rawSpread = baseCatScore - quoteCatScore;
-            int normalized = normalizeSpread(rawSpread);
 
             categories.add(new CategoryComparison(
                     cat,
@@ -68,39 +62,40 @@ public class PairScoringService {
                     baseCatScore,
                     quoteCatScore,
                     rawSpread,
-                    normalized,
+                    rawSpread,
                     filterMetrics(baseSummary, cat),
                     filterMetrics(quoteSummary, cat)
             ));
 
             if (cat == MetricCategory.CAPITAL_FLOWS) {
-                flowsAndCotScore += normalized;
+                flowsAndCotScore += rawSpread;
             } else {
-                macroDifferentialScore += normalized;
+                macroDifferentialScore += rawSpread;
             }
         }
 
-        // 2. Institutional Activity (COT) — Raw pair contract for direct USD majors (-3 to +3)
+        // 2. Institutional Activity (COT) — Raw pair contract for USD majors, raw spread for crosses
         int cotScore;
+        int cotBaseScore = 0;
+        int cotQuoteScore = 0;
         List<MarketMetric> cotBaseMetrics;
         List<MarketMetric> cotQuoteMetrics = Collections.emptyList();
         String cotMode;
 
         if ("USD".equals(quote)) {
-            // Direct USD major (e.g., EURUSD, GBPUSD): CFTC futures contract IS the pair
             cotScore = getCategoryScore(baseSummary, MetricCategory.INSTITUTIONAL_ACTIVITY);
+            cotBaseScore = cotScore;
             cotBaseMetrics = filterMetrics(baseSummary, MetricCategory.INSTITUTIONAL_ACTIVITY);
             cotMode = "RAW_PAIR";
         } else if ("USD".equals(base)) {
-            // Inverted USD major (e.g., USDJPY, USDCAD): Invert quote CFTC contract
             cotScore = -getCategoryScore(quoteSummary, MetricCategory.INSTITUTIONAL_ACTIVITY);
+            cotBaseScore = cotScore;
             cotBaseMetrics = filterMetrics(quoteSummary, MetricCategory.INSTITUTIONAL_ACTIVITY);
             cotMode = "RAW_PAIR";
         } else {
-            // Non-USD cross (e.g., EURGBP): Compare Base - Quote normalized
-            int bCot = getCategoryScore(baseSummary, MetricCategory.INSTITUTIONAL_ACTIVITY);
-            int qCot = getCategoryScore(quoteSummary, MetricCategory.INSTITUTIONAL_ACTIVITY);
-            cotScore = normalizeSpread(bCot - qCot);
+            cotBaseScore = getCategoryScore(baseSummary, MetricCategory.INSTITUTIONAL_ACTIVITY);
+            cotQuoteScore = getCategoryScore(quoteSummary, MetricCategory.INSTITUTIONAL_ACTIVITY);
+            cotScore = cotBaseScore - cotQuoteScore;
             cotBaseMetrics = filterMetrics(baseSummary, MetricCategory.INSTITUTIONAL_ACTIVITY);
             cotQuoteMetrics = filterMetrics(quoteSummary, MetricCategory.INSTITUTIONAL_ACTIVITY);
             cotMode = "COMPARISON";
@@ -110,15 +105,15 @@ public class PairScoringService {
         categories.add(new CategoryComparison(
                 MetricCategory.INSTITUTIONAL_ACTIVITY,
                 cotMode,
-                cotScore,
-                0,
+                cotBaseScore,
+                cotQuoteScore,
                 cotScore,
                 cotScore,
                 cotBaseMetrics,
                 cotQuoteMetrics
         ));
 
-        // 3. Technicals — Raw pair chart (EUR already pulls EURUSD=X) (-1 to +1)
+        // 3. Technicals — Raw pair chart (EUR already pulls EURUSD=X)
         int techScore = getCategoryScore(baseSummary, MetricCategory.TECHNICALS);
         List<MarketMetric> techMetrics = filterMetrics(baseSummary, MetricCategory.TECHNICALS);
         technicalScore = techScore;
@@ -135,7 +130,7 @@ public class PairScoringService {
         ));
 
         int totalScore = macroDifferentialScore + flowsAndCotScore + technicalScore;
-        String overallBias = engine.getOverallBiasLabel(totalScore, PAIR_MAX_SCORE);
+        String overallBias = getUniversalBiasLabel(totalScore);
 
         List<PillarScore> pillars = List.of(
                 new PillarScore("Macro Differential", macroDifferentialScore),
@@ -148,11 +143,19 @@ public class PairScoringService {
                 base,
                 quote,
                 totalScore,
-                PAIR_MAX_SCORE,
+                0,
                 overallBias,
                 pillars,
                 categories
         );
+    }
+
+    private String getUniversalBiasLabel(int score) {
+        if (score >= 10) return "STRONGLY BULLISH";
+        if (score >= 4) return "BULLISH";
+        if (score >= -3) return "NEUTRAL";
+        if (score >= -9) return "BEARISH";
+        return "STRONGLY BEARISH";
     }
 
     private DashboardSummaryResponse resolveCurrencySummary(String currency) {
@@ -161,14 +164,6 @@ public class PairScoringService {
             case "EUR" -> stateService.getLatestEurSummary();
             default -> null;
         };
-    }
-
-    private int normalizeSpread(int spread) {
-        if (spread >= 3) return 2;
-        if (spread >= 1) return 1;
-        if (spread <= -3) return -2;
-        if (spread <= -1) return -1;
-        return 0;
     }
 
     private int getCategoryScore(DashboardSummaryResponse summary, MetricCategory category) {

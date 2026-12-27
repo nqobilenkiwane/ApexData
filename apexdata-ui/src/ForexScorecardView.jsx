@@ -16,8 +16,8 @@ const formatSigned = (val) => {
 }
 
 const getCompositeColor = (score) => {
-  if (score >= 3) return '#00ff88'
-  if (score <= -3) return '#ff3366'
+  if (score >= 4) return '#00ff88'
+  if (score <= -4) return '#ff3366'
   return '#888888'
 }
 
@@ -80,9 +80,6 @@ export default function ForexScorecardView() {
               <span style={{ fontSize: '2.5rem', fontWeight: '900', color: getCompositeColor(data.totalScore) }}>
                 {formatSigned(data.totalScore)}
               </span>
-              <span style={{ fontSize: '1rem', color: '#71717A', fontWeight: '600' }}>
-                / {data.maxScore}
-              </span>
             </div>
           </div>
 
@@ -117,7 +114,6 @@ export default function ForexScorecardView() {
                     {data.baseCurrency}: <strong style={{ color: getMetricColor(cat.baseScore) }}>{formatSigned(cat.baseScore)}</strong>
                     {' vs '}
                     {data.quoteCurrency}: <strong style={{ color: getMetricColor(cat.quoteScore) }}>{formatSigned(cat.quoteScore)}</strong>
-                    {' · '}Spread: <strong style={{ color: getMetricColor(cat.rawSpread) }}>{formatSigned(cat.rawSpread)}</strong>
                   </div>
                 )}
               </div>

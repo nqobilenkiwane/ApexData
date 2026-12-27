@@ -14,13 +14,13 @@ public class CompositeScoringEngine {
 
     /**
      * Iterates through raw metrics, applies mathematical scoring logic,
-     * and returns an immutable list of scored metrics.
+     * and returns a list of scored metrics.
      */
     public List<MarketMetric> applyScores(List<MarketMetric> rawMetrics) {
         List<MarketMetric> scoredMetrics = new ArrayList<>();
 
         for (MarketMetric m : rawMetrics) {
-            int score = 0;
+            int score;
 
             boolean isCalendarMetric = m.category() == MetricCategory.ECONOMIC_GROWTH
                     || m.category() == MetricCategory.JOB_MARKET
@@ -47,13 +47,13 @@ public class CompositeScoringEngine {
                     case "YoY Inflation":
                         score = m.actualValue() > 2.0 ? 1 : -1;
                         break;
-                    case "10Y Treasury Yield": // FIXED NAME
+                    case "10Y Treasury Yield":
                         score = scoreAbsoluteYield(m.actualValue(), 4.00);
                         break;
-                    case "2Y Treasury Yield":  // NEW CASE
+                    case "2Y Treasury Yield":
                         score = scoreAbsoluteYield(m.actualValue(), 4.50);
                         break;
-                    case "10s2s Yield Curve Spread": // FIXED NAME
+                    case "10s2s Yield Curve Spread":
                         score = scoreYieldCurve(m.actualValue());
                         break;
                     case "COT Net Positioning":
@@ -77,7 +77,8 @@ public class CompositeScoringEngine {
                         score = scoreYieldCurve(m.actualValue());
                         break;
                     default:
-                        score = 0;
+                        // Preserve pre-scored metrics (e.g., COT WoW Delta, Technical Momentum)
+                        score = m.scoreDelta();
                 }
             }
             scoredMetrics.add(new MarketMetric(
@@ -104,7 +105,7 @@ public class CompositeScoringEngine {
             return 0; // Neutral (Met expectations)
         }
 
-// Inverse indicators: Higher than forecast is bearish for currency/growth
+        // Inverse indicators: Higher than forecast is bearish for currency/growth
         String lowerName = metric.name().toLowerCase();
         boolean isInverse = lowerName.contains("unemployment rate")
                 || lowerName.contains("jobless claims")
@@ -151,12 +152,15 @@ public class CompositeScoringEngine {
     }
 
     /**
-     * Filters out asset-specific technical and sentiment categories.
+     * Filters out asset-specific technical and sentiment/institutional categories.
      */
     public boolean isMacroCategory(MetricCategory category) {
         if (category == null) return false;
         String name = category.name().toUpperCase();
-        return !name.contains("TECHNICAL") && !name.contains("COT") && !name.contains("SENTIMENT");
+        return !name.contains("TECHNICAL")
+                && !name.contains("COT")
+                && !name.contains("SENTIMENT")
+                && !name.contains("INSTITUTIONAL");
     }
 
     /**
@@ -208,24 +212,16 @@ public class CompositeScoringEngine {
     // ========================================================================
 
     public String getOverallBiasLabel(int totalScore) {
-        return getOverallBiasLabel(totalScore, 22);
+        if (totalScore >= 10) return "STRONGLY BULLISH";
+        if (totalScore >= 4) return "BULLISH";
+        if (totalScore >= -3) return "NEUTRAL";
+        if (totalScore >= -9) return "BEARISH";
+        return "STRONGLY BEARISH";
     }
 
+    // Kept for backward compatibility with existing callers; delegates to universal thresholds
     public String getOverallBiasLabel(int totalScore, int maxPossibleScore) {
-        if (maxPossibleScore <= 0) return "NEUTRAL";
-        double ratio = (double) totalScore / maxPossibleScore;
-
-        if (ratio >= 0.45) {          // ~10/22 or 9/20
-            return "STRONGLY BULLISH";
-        } else if (ratio >= 0.18) {   // ~4/22 or 4/20
-            return "BULLISH";
-        } else if (ratio > -0.18) {   // -3..+3
-            return "NEUTRAL";
-        } else if (ratio > -0.45) {   // -9..-4
-            return "BEARISH";
-        } else {
-            return "STRONGLY BEARISH";
-        }
+        return getOverallBiasLabel(totalScore);
     }
 
     public int scoreLaborMarket(double unemploymentRate) {
