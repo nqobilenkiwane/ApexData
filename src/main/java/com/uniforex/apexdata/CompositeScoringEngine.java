@@ -219,7 +219,7 @@ public class CompositeScoringEngine {
         return "STRONGLY BEARISH";
     }
 
-    // Kept for backward compatibility with existing callers; delegates to universal thresholds
+    // Kept for backward compatibility with existing callers; delegates to universal thresholds.
     public String getOverallBiasLabel(int totalScore, int maxPossibleScore) {
         return getOverallBiasLabel(totalScore);
     }
