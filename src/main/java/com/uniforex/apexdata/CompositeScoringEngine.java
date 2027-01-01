@@ -277,4 +277,77 @@ public class CompositeScoringEngine {
         }
         return 0;
     }
+
+    public record PairYieldDiffResult(
+            Double spread2YBps,
+            int score2Y,
+            Double spread10YBps,
+            int score10Y,
+            int totalCapitalFlowsScore
+    ) {}
+
+    /**
+     * Scores a raw yield differential (baseYield - quoteYield) in percentage points.
+     * Uses a 25 bps (0.25%) neutral band so minor daily noise stays 0.
+     */
+    public int scoreYieldDifferential(double baseYield, double quoteYield) {
+        double spread = baseYield - quoteYield;
+        double threshold = 0.25; // 25 bps
+
+        if (spread >= threshold) {
+            return 1;
+        } else if (spread <= -threshold) {
+            return -1;
+        }
+        return 0;
+    }
+
+    /**
+     * Calculates Forex pair CAPITAL_FLOWS from raw 2Y and 10Y yields (Base - Quote)
+     * instead of subtracting separate domestic threshold scores.
+     */
+    public PairYieldDiffResult calculatePairCapitalFlows(
+            List<MarketMetric> baseMetrics,
+            List<MarketMetric> quoteMetrics) {
+
+        Double base2Y = findYieldByTenor(baseMetrics, "2Y");
+        Double quote2Y = findYieldByTenor(quoteMetrics, "2Y");
+        Double base10Y = findYieldByTenor(baseMetrics, "10Y");
+        Double quote10Y = findYieldByTenor(quoteMetrics, "10Y");
+
+        Double spread2YBps = null;
+        int score2Y = 0;
+        if (base2Y != null && quote2Y != null) {
+            spread2YBps = Math.round((base2Y - quote2Y) * 1000.0) / 10.0;
+            score2Y = scoreYieldDifferential(base2Y, quote2Y);
+        }
+
+        Double spread10YBps = null;
+        int score10Y = 0;
+        if (base10Y != null && quote10Y != null) {
+            spread10YBps = Math.round((base10Y - quote10Y) * 1000.0) / 10.0;
+            score10Y = scoreYieldDifferential(base10Y, quote10Y);
+        }
+
+        return new PairYieldDiffResult(
+                spread2YBps, score2Y,
+                spread10YBps, score10Y,
+                score2Y + score10Y
+        );
+    }
+
+    private Double findYieldByTenor(List<MarketMetric> metrics, String tenor) {
+        if (metrics == null) return null;
+        String target = tenor.toUpperCase();
+
+        return metrics.stream()
+                .filter(m -> m != null && m.category() == MetricCategory.CAPITAL_FLOWS && m.name() != null)
+                .filter(m -> {
+                    String upper = m.name().toUpperCase();
+                    return upper.contains(target) && !upper.contains("10S2S");
+                })
+                .findFirst()
+                .map(MarketMetric::actualValue)
+                .orElse(null);
+    }
 }

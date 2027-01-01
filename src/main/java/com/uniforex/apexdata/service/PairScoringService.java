@@ -1,5 +1,7 @@
 package com.uniforex.apexdata.service;
 
+import com.uniforex.apexdata.CompositeScoringEngine;
+import com.uniforex.apexdata.CompositeScoringEngine.PairYieldDiffResult;
 import com.uniforex.apexdata.model.MarketMetric;
 import com.uniforex.apexdata.model.MetricCategory;
 import com.uniforex.apexdata.model.dto.DashboardSummaryResponse;
@@ -16,17 +18,18 @@ import java.util.Map;
 @Service
 public class PairScoringService {
 
-    private static final List<MetricCategory> COMPARISON_CATEGORIES = List.of(
+    private static final List<MetricCategory> MACRO_COMPARISON_CATEGORIES = List.of(
             MetricCategory.ECONOMIC_GROWTH,
             MetricCategory.JOB_MARKET,
-            MetricCategory.INFLATION,
-            MetricCategory.CAPITAL_FLOWS
+            MetricCategory.INFLATION
     );
 
     private final DashboardStateService stateService;
+    private final CompositeScoringEngine scoringEngine;
 
-    public PairScoringService(DashboardStateService stateService) {
+    public PairScoringService(DashboardStateService stateService, CompositeScoringEngine scoringEngine) {
         this.stateService = stateService;
+        this.scoringEngine = scoringEngine;
     }
 
     public PairScorecardResponse getPairScorecard(String rawPair) {
@@ -48,10 +51,9 @@ public class PairScoringService {
         List<CategoryComparison> categories = new ArrayList<>();
         int macroDifferentialScore = 0;
         int flowsAndCotScore = 0;
-        int technicalScore = 0;
 
-        // 1. Raw Base vs. Quote Spreads
-        for (MetricCategory cat : COMPARISON_CATEGORIES) {
+        // 1. Macro Differential (Base - Quote beat-vs-miss spreads)
+        for (MetricCategory cat : MACRO_COMPARISON_CATEGORIES) {
             int baseCatScore = getCategoryScore(baseSummary, cat);
             int quoteCatScore = getCategoryScore(quoteSummary, cat);
             int rawSpread = baseCatScore - quoteCatScore;
@@ -67,12 +69,49 @@ public class PairScoringService {
                     filterMetrics(quoteSummary, cat)
             ));
 
-            if (cat == MetricCategory.CAPITAL_FLOWS) {
-                flowsAndCotScore += rawSpread;
-            } else {
-                macroDifferentialScore += rawSpread;
-            }
+            macroDifferentialScore += rawSpread;
         }
+
+        // 1b. Capital Flows — Raw 2Y & 10Y yield differentials (Base - Quote)
+        List<MarketMetric> baseCapMetrics = filterMetrics(baseSummary, MetricCategory.CAPITAL_FLOWS);
+        List<MarketMetric> quoteCapMetrics = filterMetrics(quoteSummary, MetricCategory.CAPITAL_FLOWS);
+        PairYieldDiffResult yieldDiff = scoringEngine.calculatePairCapitalFlows(baseCapMetrics, quoteCapMetrics);
+
+        List<MarketMetric> spreadMetrics = new ArrayList<>();
+        if (yieldDiff.spread2YBps() != null) {
+            spreadMetrics.add(new MarketMetric(
+                    pair,
+                    "2Y Yield Spread (" + base + "-" + quote + " bps)",
+                    yieldDiff.spread2YBps(),
+                    0.0,
+                    yieldDiff.score2Y(),
+                    MetricCategory.CAPITAL_FLOWS
+            ));
+        }
+        if (yieldDiff.spread10YBps() != null) {
+            spreadMetrics.add(new MarketMetric(
+                    pair,
+                    "10Y Yield Spread (" + base + "-" + quote + " bps)",
+                    yieldDiff.spread10YBps(),
+                    0.0,
+                    yieldDiff.score10Y(),
+                    MetricCategory.CAPITAL_FLOWS
+            ));
+        }
+
+        int capitalFlowsScore = yieldDiff.totalCapitalFlowsScore();
+        flowsAndCotScore += capitalFlowsScore;
+
+        categories.add(new CategoryComparison(
+                MetricCategory.CAPITAL_FLOWS,
+                "RAW_PAIR",
+                capitalFlowsScore,
+                0,
+                capitalFlowsScore,
+                capitalFlowsScore,
+                spreadMetrics,
+                Collections.emptyList()
+        ));
 
         // 2. Institutional Activity (COT) — Raw pair contract for USD majors, raw spread for crosses
         int cotScore;
@@ -116,7 +155,6 @@ public class PairScoringService {
         // 3. Technicals — Raw pair chart (EUR already pulls EURUSD=X)
         int techScore = getCategoryScore(baseSummary, MetricCategory.TECHNICALS);
         List<MarketMetric> techMetrics = filterMetrics(baseSummary, MetricCategory.TECHNICALS);
-        technicalScore = techScore;
 
         categories.add(new CategoryComparison(
                 MetricCategory.TECHNICALS,
@@ -129,13 +167,13 @@ public class PairScoringService {
                 Collections.emptyList()
         ));
 
-        int totalScore = macroDifferentialScore + flowsAndCotScore + technicalScore;
+        int totalScore = macroDifferentialScore + flowsAndCotScore + techScore;
         String overallBias = getUniversalBiasLabel(totalScore);
 
         List<PillarScore> pillars = List.of(
                 new PillarScore("Macro Differential", macroDifferentialScore),
                 new PillarScore("Flows & COT", flowsAndCotScore),
-                new PillarScore("Pair Technicals", technicalScore)
+                new PillarScore("Pair Technicals", techScore)
         );
 
         return new PairScorecardResponse(
