@@ -239,7 +239,7 @@ public class PairScoringService {
 
     @Scheduled(cron = "0 1 22 * * *", zone = "Africa/Johannesburg")
     public void captureDailyPairSnapshots() {
-        System.out.println("Executing Forex Pair EOD Snapshots at 10:01 PM SAST...");
+        System.out.println("Executing Forex Pair EOD Snapshots at 10:01 PM SAST....");
         for (String pair : TRACKED_PAIRS) {
             PairScorecardResponse scorecard = getPairScorecard(pair);
             if (scorecard != null) {
