@@ -62,7 +62,7 @@ public class EmailService {
                     <div style="background-color:#08080A;border:1px solid #1E1E24;border-radius:8px;padding:18px;margin-bottom:24px;">
                       <div style="font-size:12px;color:#60A5FA;font-weight:700;letter-spacing:1px;margin-bottom:12px;">PAYMENT RECEIPT</div>
                       <table style="width:100%%;font-size:14px;color:#E4E4E7;border-collapse:collapse;">
-                        <tr><td style="padding:6px 0;color:#888888;">Plan</td><td style="padding:6px 0;text-align:right;font-weight:600;">Founding Member Pass (Quarterly)</td></tr>
+                        <tr><td style="padding:6px 0;color:#888888;">Plan</td><td style="padding:6px 0;text-align:right;font-weight:600;">Founding Member Pass (Monthly)</td></tr>
                         <tr><td style="padding:6px 0;color:#888888;">Amount Paid</td><td style="padding:6px 0;text-align:right;font-weight:700;color:#00ff88;">%s</td></tr>
                         <tr><td style="padding:6px 0;color:#888888;">Reference</td><td style="padding:6px 0;text-align:right;font-family:monospace;">%s</td></tr>
                         <tr><td style="padding:6px 0;color:#888888;">Account Email</td><td style="padding:6px 0;text-align:right;">%s</td></tr>
