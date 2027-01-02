@@ -1,10 +1,10 @@
 package com.uniforex.apexdata.service;
 
 import com.uniforex.apexdata.CompositeScoringEngine;
+import com.uniforex.apexdata.model.MarketMetric;
 import com.uniforex.apexdata.model.MetricCategory;
 import com.uniforex.apexdata.model.dto.DashboardSummaryResponse;
 import com.uniforex.apexdata.model.dto.GoldSummaryResponse;
-import com.uniforex.apexdata.model.MarketMetric;
 import com.uniforex.apexdata.model.entity.HistoricalScoreEntity;
 import com.uniforex.apexdata.repository.HistoricalScoreRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,18 +15,22 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class DashboardStateService {
 
     private DashboardSummaryResponse latestSummary;
     private DashboardSummaryResponse latestEurSummary;
+    private DashboardSummaryResponse latestGbpSummary;
     private GoldSummaryResponse latestGoldSummary;
     private GoldSummaryResponse latestSilverSummary;
     private GoldSummaryResponse latestNasdaqSummary;
     private GoldSummaryResponse latestDowSummary;
     private GoldSummaryResponse latestSp500Summary;
     private GoldSummaryResponse latestRussell2000Summary;
+
+    private final Map<String, MarketMetric> pairTechnicalCache = new ConcurrentHashMap<>();
 
     @Autowired
     private HistoricalScoreRepository historicalScoreRepository;
@@ -36,6 +40,19 @@ public class DashboardStateService {
 
     public DashboardSummaryResponse getLatestEurSummary() { return latestEurSummary; }
     public void setLatestEurSummary(DashboardSummaryResponse latestEurSummary) { this.latestEurSummary = latestEurSummary; }
+
+    public DashboardSummaryResponse getLatestGbpSummary() { return latestGbpSummary; }
+    public void setLatestGbpSummary(DashboardSummaryResponse latestGbpSummary) { this.latestGbpSummary = latestGbpSummary; }
+
+    public MarketMetric getPairTechnicalMetric(String pair) {
+        return pair == null ? null : pairTechnicalCache.get(pair.toUpperCase());
+    }
+
+    public void setPairTechnicalMetric(String pair, MarketMetric metric) {
+        if (pair != null && metric != null) {
+            pairTechnicalCache.put(pair.toUpperCase(), metric);
+        }
+    }
 
     public GoldSummaryResponse getLatestGoldSummary() { return latestGoldSummary; }
     public void setLatestGoldSummary(GoldSummaryResponse latestGoldSummary) { this.latestGoldSummary = latestGoldSummary; }
@@ -471,6 +488,11 @@ public class DashboardStateService {
         if (latestEurSummary != null) {
             historicalScoreRepository.save(new HistoricalScoreEntity("EUR", latestEurSummary.totalScore(), latestEurSummary.overallBias()));
             System.out.println("EUR EOD Snapshot saved successfully: " + latestEurSummary.totalScore() + " (" + latestEurSummary.overallBias() + ")");
+        }
+
+        if (latestGbpSummary != null) {
+            historicalScoreRepository.save(new HistoricalScoreEntity("GBP", latestGbpSummary.totalScore(), latestGbpSummary.overallBias()));
+            System.out.println("GBP EOD Snapshot saved successfully: " + latestGbpSummary.totalScore() + " (" + latestGbpSummary.overallBias() + ")");
         }
 
         if (latestGoldSummary != null) {

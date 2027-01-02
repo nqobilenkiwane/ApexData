@@ -3,16 +3,17 @@ package com.uniforex.apexdata.controller;
 import com.uniforex.apexdata.model.dto.DashboardSummaryResponse;
 import com.uniforex.apexdata.model.dto.GoldSummaryResponse;
 import com.uniforex.apexdata.model.dto.PairScorecardResponse;
-import com.uniforex.apexdata.service.PairScoringService;
 import com.uniforex.apexdata.repository.HistoricalScoreRepository;
 import com.uniforex.apexdata.repository.MetricShiftRepository;
 import com.uniforex.apexdata.service.DashboardStateService;
+import com.uniforex.apexdata.service.PairScoringService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.bind.annotation.PathVariable;
+
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -66,6 +67,23 @@ public class DashboardController {
             return ResponseEntity.ok(eurSummary);
         } catch (Exception e) {
             System.err.println("[CRITICAL ERROR] Failed to fetch EUR summary:");
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body("Error: " + e.getMessage());
+        }
+    }
+
+    @GetMapping("/gbp")
+    public ResponseEntity<?> getGbpSummary() {
+        try {
+            DashboardSummaryResponse gbpSummary = stateService.getLatestGbpSummary();
+            if (gbpSummary == null) {
+                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                        .body("GBP engine has not completed first cycle yet.");
+            }
+            return ResponseEntity.ok(gbpSummary);
+        } catch (Exception e) {
+            System.err.println("[CRITICAL ERROR] Failed to fetch GBP summary:");
             e.printStackTrace();
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body("Error: " + e.getMessage());

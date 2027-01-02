@@ -76,6 +76,15 @@ public class CompositeScoringEngine {
                     case "10s2s Bund Spread":
                         score = scoreYieldCurve(m.actualValue());
                         break;
+                    case "10Y Gilt Yield":
+                        score = scoreAbsoluteYield(m.actualValue(), 4.25);
+                        break;
+                    case "2Y Gilt Yield":
+                        score = scoreAbsoluteYield(m.actualValue(), 4.00);
+                        break;
+                    case "10s2s Gilt Spread":
+                        score = scoreYieldCurve(m.actualValue());
+                        break;
                     default:
                         // Preserve pre-scored metrics (e.g., COT WoW Delta, Technical Momentum)
                         score = m.scoreDelta();
@@ -109,7 +118,8 @@ public class CompositeScoringEngine {
         String lowerName = metric.name().toLowerCase();
         boolean isInverse = lowerName.contains("unemployment rate")
                 || lowerName.contains("jobless claims")
-                || lowerName.contains("unemployment change");
+                || lowerName.contains("unemployment change")
+                || lowerName.contains("claimant count");
 
         if (isInverse) {
             return surprise > 0 ? -1 : 1;

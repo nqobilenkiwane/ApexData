@@ -2,6 +2,9 @@ package com.uniforex.apexdata.service;
 
 import com.uniforex.apexdata.model.MarketMetric;
 import com.uniforex.apexdata.model.MetricCategory;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import org.springframework.stereotype.Service;
 import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
@@ -16,6 +19,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,14 +34,26 @@ public class TreasuryYieldService {
     private static final String ECB_YC_BASE_URL =
             "https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.";
 
+    private static final String CNBC_UK_GILTS_URL =
+            "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol?symbols=UK2Y-GB%7CUK10Y-GB&output=json";
+
+    private static final String BOE_IADB_CSV_BASE =
+            "https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes";
+
+    private static final DateTimeFormatter BOE_DATE_FORMAT =
+            DateTimeFormatter.ofPattern("dd/MMM/yyyy", Locale.ENGLISH);
+
     private static final String USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
     private final HttpClient httpClient;
     private volatile List<MarketMetric> lastKnownYields;
     private volatile List<MarketMetric> lastKnownEurYields;
+    private final ObjectMapper mapper;
+    private volatile List<MarketMetric> lastKnownGbpYields;
 
-    public TreasuryYieldService() {
+    public TreasuryYieldService(ObjectMapper mapper) {
+        this.mapper = mapper;
         this.httpClient = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .connectTimeout(Duration.ofSeconds(15))
@@ -106,6 +123,159 @@ public class TreasuryYieldService {
             throw new RuntimeException("ECB EUR yield feed failed: " + ecbEx.getMessage(), ecbEx);
         }
     }
+
+    // ========================================================================
+    // GBP UK GILT YIELDS (CNBC PRIMARY -> BOE IADB CSV FALLBACK)
+    // ========================================================================
+
+    public List<MarketMetric> fetchGbpYields() throws Exception {
+        Exception lastError = null;
+
+        // 1. Primary: CNBC real-time sovereign yields (true 2Y & 10Y Gilts)
+        try {
+            List<MarketMetric> metrics = fetchGbpYieldsFromCnbc();
+            this.lastKnownGbpYields = metrics;
+            return metrics;
+        } catch (Exception cnbcEx) {
+            System.err.println("[GBP Gilts CNBC Warning] " + cnbcEx.getMessage());
+            lastError = cnbcEx;
+        }
+
+        // 2. Fallback: Official Bank of England IADB CSV (5Y IUDSNPY short-end proxy + 10Y IUDMNPY)
+        try {
+            List<MarketMetric> metrics = fetchGbpYieldsFromBoe();
+            this.lastKnownGbpYields = metrics;
+            return metrics;
+        } catch (Exception boeEx) {
+            System.err.println("[GBP Gilts BoE Fallback Warning] " + boeEx.getMessage());
+            lastError = boeEx;
+        }
+
+        // 3. Last resort: Cached values
+        if (lastKnownGbpYields != null) {
+            System.err.println("[GBP Gilts Fallback] Returning cached GBP yields after upstream error.");
+            return new ArrayList<>(lastKnownGbpYields);
+        }
+
+        throw new RuntimeException(
+                "All GBP Gilt yield feeds failed: " + (lastError != null ? lastError.getMessage() : "unknown error"),
+                lastError
+        );
+    }
+
+    private List<MarketMetric> fetchGbpYieldsFromCnbc() throws Exception {
+        HttpResponse<String> response = sendRequest(CNBC_UK_GILTS_URL, "application/json, */*;q=0.8");
+        String body = response.body().replace("\uFEFF", "").trim();
+
+        if (response.statusCode() != 200 || !body.startsWith("{")) {
+            throw new RuntimeException("CNBC UK Gilts HTTP " + response.statusCode() + ": " + preview(body));
+        }
+
+        JsonNode quotes = mapper.readTree(body)
+                .path("FormattedQuoteResult")
+                .path("FormattedQuote");
+
+        if (!quotes.isArray()) {
+            throw new RuntimeException("CNBC UK Gilts returned unexpected JSON structure.");
+        }
+
+        Double twoYearYield = null;
+        Double tenYearYield = null;
+
+        for (JsonNode q : quotes) {
+            String symbol = q.path("symbol").asText("").toUpperCase();
+            String lastStr = q.path("last").asText("").replace("%", "").trim();
+            if (lastStr.isEmpty()) continue;
+
+            try {
+                double val = Math.round(Double.parseDouble(lastStr) * 100.0) / 100.0;
+                if ("UK2Y-GB".equals(symbol)) {
+                    twoYearYield = val;
+                } else if ("UK10Y-GB".equals(symbol)) {
+                    tenYearYield = val;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
+        if (twoYearYield == null || tenYearYield == null) {
+            throw new RuntimeException("CNBC missing UK2Y-GB or UK10Y-GB yield in response.");
+        }
+
+        return buildGbpMetrics(twoYearYield, tenYearYield);
+    }
+
+    private List<MarketMetric> fetchGbpYieldsFromBoe() throws Exception {
+        LocalDate today = LocalDate.now();
+        String dateFrom = today.minusDays(35).format(BOE_DATE_FORMAT);
+        String dateTo = today.format(BOE_DATE_FORMAT);
+
+        String url = BOE_IADB_CSV_BASE
+                + "&Datefrom=" + dateFrom
+                + "&Dateto=" + dateTo
+                + "&SeriesCodes=IUDSNPY,IUDMNPY"
+                + "&CSVF=TN&UsingCodes=Y&VPD=Y&VFD=N";
+
+        HttpResponse<String> response = sendRequest(url, "text/csv, text/plain;q=0.9, */*;q=0.8");
+        String body = response.body().replace("\uFEFF", "").trim();
+
+        if (response.statusCode() != 200 || body.startsWith("<")) {
+            throw new RuntimeException("BoE IADB HTTP " + response.statusCode() + ": " + preview(body));
+        }
+
+        String[] lines = body.split("\\r?\\n");
+        if (lines.length < 2) {
+            throw new RuntimeException("BoE IADB returned empty CSV.");
+        }
+
+        String[] headers = lines[0].split(",");
+        int idx5Y = -1;
+        int idx10Y = -1;
+        for (int i = 0; i < headers.length; i++) {
+            String h = headers[i].replace("\"", "").trim();
+            if ("IUDSNPY".equalsIgnoreCase(h)) idx5Y = i;
+            else if ("IUDMNPY".equalsIgnoreCase(h)) idx10Y = i;
+        }
+        if (idx5Y == -1 || idx10Y == -1) {
+            throw new RuntimeException("BoE IADB CSV missing IUDSNPY or IUDMNPY columns.");
+        }
+
+        Double shortEndProxy = null;
+        Double tenYearYield = null;
+
+        for (int i = lines.length - 1; i >= 1; i--) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+
+            String[] cols = line.split(",");
+            if (shortEndProxy == null && cols.length > idx5Y) {
+                shortEndProxy = tryParseRounded(cols[idx5Y]);
+            }
+            if (tenYearYield == null && cols.length > idx10Y) {
+                tenYearYield = tryParseRounded(cols[idx10Y]);
+            }
+            if (shortEndProxy != null && tenYearYield != null) break;
+        }
+
+        if (shortEndProxy == null || tenYearYield == null) {
+            throw new RuntimeException("No valid numeric Gilt observations in BoE IADB CSV.");
+        }
+
+        System.err.println("[GBP Gilts BoE Fallback] Using BoE 5Y par gilt (IUDSNPY) as short-end proxy.");
+        return buildGbpMetrics(shortEndProxy, tenYearYield);
+    }
+
+    private Double tryParseRounded(String raw) {
+        String val = raw.replace("\"", "").trim();
+        if (val.isEmpty() || val.equals(".") || val.equalsIgnoreCase("..")) return null;
+        try {
+            return Math.round(Double.parseDouble(val) * 100.0) / 100.0;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+
 
     private double fetchEcbYieldLatest(String maturityCode) throws Exception {
         LocalDate startDate = LocalDate.now().minusDays(21);
@@ -262,6 +432,16 @@ public class TreasuryYieldService {
         metrics.add(new MarketMetric("EUR", "2Y Bund Yield", twoYearYield, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
         metrics.add(new MarketMetric("EUR", "10Y Bund Yield", tenYearYield, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
         metrics.add(new MarketMetric("EUR", "10s2s Bund Spread", yieldSpread, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
+        return metrics;
+    }
+
+    private List<MarketMetric> buildGbpMetrics(double twoYearYield, double tenYearYield) {
+        double yieldSpread = Math.round((tenYearYield - twoYearYield) * 100.0) / 100.0;
+
+        List<MarketMetric> metrics = new ArrayList<>();
+        metrics.add(new MarketMetric("GBP", "2Y Gilt Yield", twoYearYield, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
+        metrics.add(new MarketMetric("GBP", "10Y Gilt Yield", tenYearYield, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
+        metrics.add(new MarketMetric("GBP", "10s2s Gilt Spread", yieldSpread, 0.0, 0, MetricCategory.CAPITAL_FLOWS));
         return metrics;
     }
 

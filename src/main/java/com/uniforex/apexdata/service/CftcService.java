@@ -38,6 +38,7 @@ public class CftcService {
     static {
         SYMBOL_TO_CONTRACT_CODE.put("DXY", "098662");
         SYMBOL_TO_CONTRACT_CODE.put("EUR", "099741");
+        SYMBOL_TO_CONTRACT_CODE.put("GBP", "096742");
         SYMBOL_TO_CONTRACT_CODE.put("NAS100", "20974%2B");
         SYMBOL_TO_CONTRACT_CODE.put("US30", "12460%2B");
         SYMBOL_TO_CONTRACT_CODE.put("SPX", "13874A");
@@ -63,6 +64,10 @@ public class CftcService {
 
     public List<MarketMetric> fetchEurInstitutionalData() {
         return fetchCotMetrics("EUR", "099741");
+    }
+
+    public List<MarketMetric> fetchGbpInstitutionalData() {
+        return fetchCotMetrics("GBP", "096742");
     }
 
     public List<MarketMetric> fetchGoldInstitutionalData() {

@@ -24,7 +24,8 @@ public class EconomicCalendarService {
     private static final List<String> TARGET_COUNTRIES = List.of(
             "united states",
             "euro zone",
-            "germany"
+            "germany",
+            "united kingdom"
     );
 
     private final HttpClient httpClient;
@@ -66,6 +67,8 @@ public class EconomicCalendarService {
                     parseUsdMetric(uniqueMetrics, node, title, actual, estimate, today);
                 } else if ("EUR".equals(currency)) {
                     parseEurMetric(uniqueMetrics, country, title, actual, estimate);
+                } else if ("GBP".equals(currency) && "united kingdom".equals(country)) {
+                    parseGbpMetric(uniqueMetrics, title, actual, estimate);
                 }
             }
         }
@@ -185,6 +188,49 @@ public class EconomicCalendarService {
             putMetric(map, "EUR", "PPI (MoM)", actual, estimate, MetricCategory.INFLATION);
         } else if (title.contains("wages") && (title.contains("(yoy)") || title.contains("y/y"))) {
             putMetric(map, "EUR", "Wages in Euro Zone (YoY)", actual, estimate, MetricCategory.INFLATION);
+        }
+    }
+
+    private void parseGbpMetric(Map<String, MarketMetric> map, String title,
+                                double actual, double estimate) {
+        // Economic Growth (6)
+        if (title.contains("services pmi") && !title.contains("composite")) {
+            putMetric(map, "GBP", "Services PMI", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if (title.contains("manufacturing pmi")) {
+            putMetric(map, "GBP", "Manufacturing PMI", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if ((title.contains("gdp (qoq)") || title.contains("gdp q/q"))
+                && !title.contains("price") && !title.contains("3m")) {
+            putMetric(map, "GBP", "GDP (QoQ)", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if (title.contains("retail sales")
+                && !title.contains("core") && !title.contains("brc") && !title.contains("cbi")
+                && (title.contains("(mom)") || title.contains("m/m") || title.contains(" mom"))) {
+            putMetric(map, "GBP", "Retail Sales (MoM)", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if (title.contains("gfk consumer confidence")) {
+            putMetric(map, "GBP", "GfK Consumer Confidence", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        } else if (title.contains("industrial production")
+                && (title.contains("(mom)") || title.contains("m/m") || title.contains(" mom"))) {
+            putMetric(map, "GBP", "Industrial Production (MoM)", actual, estimate, MetricCategory.ECONOMIC_GROWTH);
+        }
+        // Job Market (3)
+        else if (title.contains("unemployment rate")) {
+            putMetric(map, "GBP", "Unemployment Rate", actual, estimate, MetricCategory.JOB_MARKET);
+        } else if (title.contains("claimant count change")) {
+            putMetric(map, "GBP", "Claimant Count Change", actual, estimate, MetricCategory.JOB_MARKET);
+        } else if (title.contains("employment change")) {
+            putMetric(map, "GBP", "Employment Change", actual, estimate, MetricCategory.JOB_MARKET);
+        }
+        // Inflation (4)
+        else if (title.contains("core cpi") && (title.contains("(yoy)") || title.contains("y/y"))) {
+            putMetric(map, "GBP", "Core CPI (YoY)", actual, estimate, MetricCategory.INFLATION);
+        } else if (title.contains("cpi") && !title.contains("core") && !title.contains("harmonized")
+                && (title.contains("(yoy)") || title.contains("y/y"))) {
+            putMetric(map, "GBP", "CPI (YoY)", actual, estimate, MetricCategory.INFLATION);
+        } else if (title.contains("ppi") && title.contains("output") && !title.contains("core")
+                && (title.contains("(mom)") || title.contains("m/m") || title.contains(" mom"))) {
+            putMetric(map, "GBP", "PPI Output (MoM)", actual, estimate, MetricCategory.INFLATION);
+        } else if (title.contains("average earnings")
+                && !title.contains("ex bonus") && !title.contains("ex-bonus") && !title.contains("excluding")) {
+            putMetric(map, "GBP", "Average Earnings Index (3m/y)", actual, estimate, MetricCategory.INFLATION);
         }
     }
 

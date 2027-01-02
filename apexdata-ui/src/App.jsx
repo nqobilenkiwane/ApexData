@@ -7,7 +7,10 @@ import ForexScorecardView from './ForexScorecardView'
 function App() {
   const [summary, setSummary] = useState(null)
   const [eurSummary, setEurSummary] = useState(null)
+  const [gbpSummary, setGbpSummary] = useState(null)
   const [eurUsdSummary, setEurUsdSummary] = useState(null)
+  const [gbpUsdSummary, setGbpUsdSummary] = useState(null)
+  const [eurGbpSummary, setEurGbpSummary] = useState(null)
   const [history, setHistory] = useState([])
   const [shifts, setShifts] = useState([])
   const [goldSummary, setGoldSummary] = useState(null)
@@ -23,6 +26,7 @@ function App() {
   const [scorecardsMenuOpen, setScorecardsMenuOpen] = useState(true)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [activeAsset, setActiveAsset] = useState('DXY')
+  const [activePair, setActivePair] = useState('EURUSD')
   const [hoveredRow, setHoveredRow] = useState(null)
   const [cotMenuOpen, setCotMenuOpen] = useState(true)
   const [cotSymbol, setCotSymbol] = useState('XAUUSD')
@@ -40,7 +44,10 @@ function App() {
         return res.json();
       }),
       fetch(`${baseUrl}/api/dashboard/eur`).then(res => res.ok ? res.json() : null).catch(() => null),
+      fetch(`${baseUrl}/api/dashboard/gbp`).then(res => res.ok ? res.json() : null).catch(() => null),
       fetch(`${baseUrl}/api/dashboard/pair/EURUSD`).then(res => res.ok ? res.json() : null).catch(() => null),
+      fetch(`${baseUrl}/api/dashboard/pair/GBPUSD`).then(res => res.ok ? res.json() : null).catch(() => null),
+      fetch(`${baseUrl}/api/dashboard/pair/EURGBP`).then(res => res.ok ? res.json() : null).catch(() => null),
       fetch(`${baseUrl}/api/dashboard/history`).then(res => {
         if (!res.ok) throw new Error(`History API failed with status ${res.status}`);
         return res.json();
@@ -56,10 +63,28 @@ function App() {
       fetch(`${baseUrl}/api/dashboard/sp500`).then(res => res.ok ? res.json() : null).catch(() => null),
       fetch(`${baseUrl}/api/dashboard/russell2000`).then(res => res.ok ? res.json() : null).catch(() => null)
     ])
-      .then(([summaryData, eurData, eurUsdData, historyData, shiftsData, goldData, silverData, nasdaqData, dowData, sp500Data, russellData]) => {
+      .then(([
+        summaryData,
+        eurData,
+        gbpData,
+        eurUsdData,
+        gbpUsdData,
+        eurGbpData,
+        historyData,
+        shiftsData,
+        goldData,
+        silverData,
+        nasdaqData,
+        dowData,
+        sp500Data,
+        russellData
+      ]) => {
         setSummary(summaryData);
         setEurSummary(eurData);
+        setGbpSummary(gbpData);
         setEurUsdSummary(eurUsdData);
+        setGbpUsdSummary(gbpUsdData);
+        setEurGbpSummary(eurGbpData);
         setShifts(Array.isArray(shiftsData) ? shiftsData : []);
         setGoldSummary(goldData);
         setSilverSummary(silverData);
@@ -114,7 +139,8 @@ function App() {
   const INVERTED_SHIFT_METRICS = [
     'unemployment rate',
     'initial jobless claims',
-    'unemployment change'
+    'unemployment change',
+    'claimant count'
   ];
 
   const getShiftActualColor = (shift) => {
@@ -203,8 +229,11 @@ function App() {
   // Build, filter & sort Asset Rankings (Most Bullish -> Most Bearish)
   const allRankedAssets = [
     { id: 'EURUSD', symbol: 'EUR/USD', name: 'Euro / US Dollar', assetClass: 'FOREX', isPair: true, data: eurUsdSummary },
+    { id: 'GBPUSD', symbol: 'GBP/USD', name: 'British Pound / US Dollar', assetClass: 'FOREX', isPair: true, data: gbpUsdSummary },
+    { id: 'EURGBP', symbol: 'EUR/GBP', name: 'Euro / British Pound', assetClass: 'FOREX', isPair: true, data: eurGbpSummary },
     { id: 'DXY', symbol: 'DXY', name: 'US Dollar', assetClass: 'CURRENCIES', isPair: false, data: summary },
     { id: 'EUR', symbol: 'EUR', name: 'Euro', assetClass: 'CURRENCIES', isPair: false, data: eurSummary },
+    { id: 'GBP', symbol: 'GBP', name: 'British Pound', assetClass: 'CURRENCIES', isPair: false, data: gbpSummary },
     { id: 'XAUUSD', symbol: 'XAUUSD', name: 'Gold', assetClass: 'METALS', isPair: false, data: goldSummary },
     { id: 'XAGUSD', symbol: 'XAGUSD', name: 'Silver', assetClass: 'METALS', isPair: false, data: silverSummary },
     { id: 'NAS100', symbol: 'NAS100', name: 'Nasdaq 100', assetClass: 'INDICES', isPair: false, data: nasdaqSummary },
@@ -232,6 +261,7 @@ function App() {
 
   let activeSummaryData = summary;
   if (activeAsset === 'EUR') activeSummaryData = eurSummary;
+  if (activeAsset === 'GBP') activeSummaryData = gbpSummary;
   if (activeAsset === 'XAUUSD') activeSummaryData = goldSummary;
   if (activeAsset === 'XAGUSD') activeSummaryData = silverSummary;
   if (activeAsset === 'NAS100') activeSummaryData = nasdaqSummary;
@@ -248,6 +278,12 @@ function App() {
       { name: 'Economic Health', score: (eurSummary.categoryScores?.ECONOMIC_GROWTH || 0) + (eurSummary.categoryScores?.JOB_MARKET || 0) + (eurSummary.categoryScores?.INFLATION || 0) },
       { name: 'Positioning & Flows', score: (eurSummary.categoryScores?.CAPITAL_FLOWS || 0) + (eurSummary.categoryScores?.INSTITUTIONAL_ACTIVITY || 0) },
       { name: 'Technical Momentum', score: (eurSummary.categoryScores?.TECHNICALS || 0) }
+    ];
+  } else if (activeAsset === 'GBP' && gbpSummary) {
+    activePillars = [
+      { name: 'Economic Health', score: (gbpSummary.categoryScores?.ECONOMIC_GROWTH || 0) + (gbpSummary.categoryScores?.JOB_MARKET || 0) + (gbpSummary.categoryScores?.INFLATION || 0) },
+      { name: 'Positioning & Flows', score: (gbpSummary.categoryScores?.CAPITAL_FLOWS || 0) + (gbpSummary.categoryScores?.INSTITUTIONAL_ACTIVITY || 0) },
+      { name: 'Technical Momentum', score: (gbpSummary.categoryScores?.TECHNICALS || 0) }
     ];
   } else if (activeAsset === 'XAUUSD' && goldSummary) {
     activePillars = [
@@ -310,6 +346,7 @@ function App() {
   const activeHistory = Array.from(dailyMap.values());
 
   const chartTitle = activeAsset === 'EUR' ? 'EUR MACRO TREND' :
+                     activeAsset === 'GBP' ? 'GBP MACRO TREND' :
                      activeAsset === 'XAUUSD' ? 'GOLD MACRO TREND' :
                      activeAsset === 'XAGUSD' ? 'SILVER MACRO TREND' :
                      activeAsset === 'NAS100' ? 'NASDAQ 100 MACRO TREND' :
@@ -493,6 +530,7 @@ function App() {
                   >
                     <option value="DXY" style={{ backgroundColor: '#111111' }}>US DOLLAR (DXY)</option>
                     {eurSummary && <option value="EUR" style={{ backgroundColor: '#111111' }}>EURO (EUR)</option>}
+                    {gbpSummary && <option value="GBP" style={{ backgroundColor: '#111111' }}>BRITISH POUND (GBP)</option>}
                     {goldSummary && <option value="XAUUSD" style={{ backgroundColor: '#111111' }}>GOLD (XAUUSD)</option>}
                     {silverSummary && <option value="XAGUSD" style={{ backgroundColor: '#111111' }}>SILVER (XAGUSD)</option>}
                     {nasdaqSummary && <option value="NAS100" style={{ backgroundColor: '#111111' }}>NASDAQ 100</option>}
@@ -599,7 +637,11 @@ function App() {
             </div>
           </>
         ) : activePage === 'forex-scorecard' ? (
-          <ForexScorecardView />
+          <ForexScorecardView
+            history={history}
+            selectedPair={activePair}
+            onPairChange={setActivePair}
+          />
         ) : activePage === 'rankings' ? (
           /* ASSET RANKINGS PAGE */
           <div style={styles.shiftsContainer}>
@@ -678,6 +720,7 @@ function App() {
                           key={asset.id}
                           onClick={() => {
                             if (asset.isPair) {
+                              setActivePair(asset.id);
                               setActivePage('forex-scorecard');
                             } else {
                               setActiveAsset(asset.id);

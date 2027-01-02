@@ -43,6 +43,14 @@ public class EngineScheduler {
     private List<MarketMetric> cachedEurYieldMetrics = Collections.synchronizedList(new ArrayList<>());
     private volatile TechnicalService.AssetTechnicalData cachedEurTechData = new TechnicalService.AssetTechnicalData(1.080, 1.080, 50.0);
 
+    // Thread-safe caches for GBP macro pillars
+    private List<MarketMetric> cachedGbpInstitutionalMetrics = Collections.synchronizedList(new ArrayList<>());
+    private List<MarketMetric> cachedGbpYieldMetrics = Collections.synchronizedList(new ArrayList<>());
+    private volatile TechnicalService.AssetTechnicalData cachedGbpTechData = new TechnicalService.AssetTechnicalData(1.270, 1.270, 50.0);
+
+    // Cross-pair technicals cache (EUR/GBP)
+    private volatile TechnicalService.AssetTechnicalData cachedEurGbpTechData = new TechnicalService.AssetTechnicalData(0.835, 0.835, 50.0);
+
     public EngineScheduler(
             CalendarEventRepository calendarRepo,
             HistoricalScoreRepository historyRepo,
@@ -177,6 +185,32 @@ public class EngineScheduler {
         } catch (Exception e) {
             System.err.println("[API Error] EUR Technicals: " + e.getMessage());
         }
+
+        // GBP Pillars
+        try {
+            cachedGbpInstitutionalMetrics = cftcService.fetchGbpInstitutionalData();
+        } catch (Exception e) {
+            System.err.println("[API Error] GBP CFTC: " + e.getMessage());
+        }
+
+        try {
+            cachedGbpYieldMetrics = yieldService.fetchGbpYields();
+        } catch (Exception e) {
+            System.err.println("[API Error] GBP Gilt Yields: " + e.getMessage());
+        }
+
+        try {
+            cachedGbpTechData = technicalService.fetchGbpTechnicals();
+        } catch (Exception e) {
+            System.err.println("[API Error] GBP Technicals: " + e.getMessage());
+        }
+
+        // Cross-Pair Technicals
+        try {
+            cachedEurGbpTechData = technicalService.fetchForexPairTechnicals("EURGBP");
+        } catch (Exception e) {
+            System.err.println("[API Error] EURGBP Technicals: " + e.getMessage());
+        }
     }
 
     private synchronized void rebuildAndScoreState(boolean recordHistoricalSnapshot) {
@@ -291,6 +325,78 @@ public class EngineScheduler {
         System.out.println("EUR Pipeline completed successfully: " + eurTotalScore + " (" + eurOverallBias + ")");
 
         // ====================================================================
+        // 2b. GBP PIPELINE (Max Score: +/- 20)
+        // ====================================================================
+        System.out.println("Executing British Pound (GBP) Data Pipeline...");
+        Map<String, MarketMetric> persistedGbpState = calendarRepo.findByCurrency("GBP").stream()
+                .collect(Collectors.toMap(
+                        CalendarEventEntity::getMetricName,
+                        e -> new MarketMetric(
+                                e.getCurrency(),
+                                e.getMetricName(),
+                                e.getActualValue(),
+                                e.getEstimateValue(),
+                                0,
+                                e.getCategory(),
+                                e.getLastUpdated()
+                        ),
+                        (existing, replacement) -> replacement
+                ));
+
+        List<MarketMetric> combinedGbpMetrics = new ArrayList<>(persistedGbpState.values());
+        combinedGbpMetrics.addAll(cachedGbpInstitutionalMetrics);
+        combinedGbpMetrics.addAll(cachedGbpYieldMetrics);
+
+        List<MarketMetric> scoredGbpMetrics = new ArrayList<>(engine.applyScores(combinedGbpMetrics));
+
+        if (cachedGbpTechData != null && cachedGbpTechData.currentPrice() > 0) {
+            int gbpTechScore = engine.scoreTechnicals(
+                    cachedGbpTechData.currentPrice(),
+                    cachedGbpTechData.sma200(),
+                    cachedGbpTechData.rsi14()
+            );
+            scoredGbpMetrics.add(new MarketMetric(
+                    "GBP",
+                    "Technical Momentum",
+                    cachedGbpTechData.currentPrice(),
+                    0.0,
+                    gbpTechScore,
+                    MetricCategory.TECHNICALS
+            ));
+        }
+
+        int gbpTotalScore = engine.calculateTotalScore(scoredGbpMetrics);
+        String gbpOverallBias = engine.getOverallBiasLabel(gbpTotalScore, 20);
+        Map<MetricCategory, Integer> gbpCategoryScores = engine.calculateCategoryScores(scoredGbpMetrics);
+
+        if (recordHistoricalSnapshot) {
+            historyRepo.save(new HistoricalScoreEntity("GBP", gbpTotalScore, gbpOverallBias));
+        }
+
+        DashboardSummaryResponse gbpSummary = new DashboardSummaryResponse(
+                gbpTotalScore, gbpOverallBias, gbpCategoryScores, scoredGbpMetrics
+        );
+        stateService.setLatestGbpSummary(gbpSummary);
+        System.out.println("GBP Pipeline completed successfully: " + gbpTotalScore + " (" + gbpOverallBias + ")");
+
+        // Cache dedicated cross-pair technicals (EUR/GBP)
+        if (cachedEurGbpTechData != null && cachedEurGbpTechData.currentPrice() > 0) {
+            int eurGbpTechScore = engine.scoreTechnicals(
+                    cachedEurGbpTechData.currentPrice(),
+                    cachedEurGbpTechData.sma200(),
+                    cachedEurGbpTechData.rsi14()
+            );
+            stateService.setPairTechnicalMetric("EURGBP", new MarketMetric(
+                    "EURGBP",
+                    "Technical Momentum",
+                    cachedEurGbpTechData.currentPrice(),
+                    0.0,
+                    eurGbpTechScore,
+                    MetricCategory.TECHNICALS
+            ));
+        }
+
+        // ====================================================================
         // 3. CROSS-ASSET PIPELINES
         // ====================================================================
         stateService.updateGoldPipeline(this.cftcService, this.technicalService, this.engine);
@@ -300,7 +406,7 @@ public class EngineScheduler {
         stateService.updateSp500Pipeline(this.cftcService, this.technicalService, this.engine);
         stateService.updateRussell2000Pipeline(this.cftcService, this.technicalService, this.engine);
 
-        System.out.printf("[SYSTEM] Dashboard State Rebuilt. USD (%+d / %s) | EUR (%+d / %s).\n",
-                totalScore, overallBias, eurTotalScore, eurOverallBias);
+        System.out.printf("[SYSTEM] Dashboard State Rebuilt. USD (%+d / %s) | EUR (%+d / %s) | GBP (%+d / %s).\n",
+                totalScore, overallBias, eurTotalScore, eurOverallBias, gbpTotalScore, gbpOverallBias);
     }
 }

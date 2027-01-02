@@ -1,10 +1,23 @@
 import { useState, useEffect } from 'react'
+import {
+  BarChart,
+  Bar,
+  ReferenceLine,
+  ReferenceArea,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer
+} from 'recharts'
 import LogoDark from './LogoDark'
 
 const BASE_URL = 'https://apexdata-production-dc24.up.railway.app'
 
 const PAIRS = [
-  { code: 'EURUSD', label: 'EUR / USD' }
+  { code: 'EURUSD', label: 'EUR / USD' },
+  { code: 'GBPUSD', label: 'GBP / USD' },
+  { code: 'EURGBP', label: 'EUR / GBP' }
 ]
 
 const CATEGORY_ORDER = [
@@ -36,8 +49,40 @@ const getMetricColor = (score) => {
   return '#888888'
 }
 
-export default function ForexScorecardView() {
-  const [selectedPair, setSelectedPair] = useState('EURUSD')
+const formatRawValue = (category, m) => {
+  const val = Number(m.actualValue)
+  if (category === 'CAPITAL_FLOWS') {
+    const rounded = Math.round(val)
+    return `${rounded > 0 ? '+' : ''}${rounded} bps`
+  }
+  return `Act: ${val.toFixed(2)}`
+}
+
+const CustomTooltip = ({ active, payload, label }) => {
+  if (active && payload && payload.length) {
+    return (
+      <div style={styles.tooltip}>
+        <p style={styles.tooltipLabel}>{label}</p>
+        <p style={{ color: '#FFFFFF', fontWeight: 'bold', margin: 0 }}>
+          Score: <span style={{ color: getCompositeColor(payload[0].value) }}>{formatSigned(payload[0].value)}</span>
+        </p>
+        <p style={{ color: '#888888', fontSize: '0.8rem', margin: '4px 0 0 0' }}>
+          Bias: {payload[0].payload.biasLabel || payload[0].payload.bias_label || 'Neutral'}
+        </p>
+      </div>
+    )
+  }
+  return null
+}
+
+export default function ForexScorecardView({ history = [], selectedPair: controlledPair, onPairChange }) {
+  const [internalPair, setInternalPair] = useState('EURUSD')
+  const selectedPair = controlledPair ?? internalPair
+  const handlePairChange = (pair) => {
+    if (onPairChange) onPairChange(pair)
+    else setInternalPair(pair)
+  }
+
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
 
@@ -68,6 +113,22 @@ export default function ForexScorecardView() {
     (a, b) => CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category)
   )
 
+  // Filter last 60 days of pair snapshots (deduped by day, matching Asset Scorecard)
+  const sixtyDaysAgo = new Date()
+  sixtyDaysAgo.setDate(sixtyDaysAgo.getDate() - 60)
+
+  const dailyMap = new Map()
+  history
+    .filter((item) => item.currency === selectedPair && new Date(item.timestamp) >= sixtyDaysAgo)
+    .forEach((item) => {
+      dailyMap.set(item.displayDate, item)
+    })
+  const pairHistory = Array.from(dailyMap.values())
+
+  const maxAbsScore = pairHistory.reduce((max, d) => Math.max(max, Math.abs(d.totalScore ?? 0)), 0)
+  const yBound = Math.max(22, Math.ceil((maxAbsScore + 2) / 5) * 5)
+  const pairLabel = PAIRS.find((p) => p.code === selectedPair)?.label || selectedPair
+
   return (
     <>
       <header style={styles.header}>
@@ -79,7 +140,7 @@ export default function ForexScorecardView() {
           <div style={styles.summaryHeader}>
             <select
               value={selectedPair}
-              onChange={(e) => setSelectedPair(e.target.value)}
+              onChange={(e) => handlePairChange(e.target.value)}
               style={styles.dropdown}
             >
               {PAIRS.map((p) => (
@@ -115,6 +176,38 @@ export default function ForexScorecardView() {
           </div>
         </div>
       </header>
+
+      {/* FOREX PAIR MACRO TREND CHART */}
+      <div style={styles.chartSection}>
+        <div style={styles.chartHeader}>
+          <h2 style={styles.cardTitle}>{pairLabel} MACRO TREND</h2>
+          {pairHistory.length > 0 && pairHistory.length < 3 && (
+            <span style={styles.trackingNote}>Tracking started Jan 2027 · Updates daily at EOD</span>
+          )}
+        </div>
+        {pairHistory.length > 0 ? (
+          <div style={styles.chartWrapper}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={pairHistory} margin={{ top: 10, right: 10, left: -20, bottom: 0 }} barCategoryGap="10%">
+                <CartesianGrid strokeDasharray="3 3" stroke="#222222" vertical={false} />
+                <XAxis dataKey="displayDate" stroke="#888888" tick={{ fill: '#888888', fontSize: 12 }} tickMargin={10} minTickGap={40} />
+                <YAxis stroke="#888888" tick={{ fill: '#888888', fontSize: 12 }} domain={[-yBound, yBound]} />
+                <Tooltip content={<CustomTooltip />} cursor={{ fill: '#1a1a1a' }} />
+                <ReferenceArea y1={10} y2={yBound} fill="#00ff88" fillOpacity={0.15} />
+                <ReferenceArea y1={4} y2={9.99} fill="#00ff88" fillOpacity={0.05} />
+                <ReferenceArea y1={-4} y2={-9.99} fill="#ff3366" fillOpacity={0.05} />
+                <ReferenceArea y1={-10} y2={-yBound} fill="#ff3366" fillOpacity={0.15} />
+                <ReferenceLine y={0} stroke="#444444" strokeWidth={2} />
+                <Bar dataKey="totalScore" fill="#E2E8F0" radius={[2, 2, 2, 2]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <div style={styles.emptyChart}>
+            Daily trend history for {pairLabel} begins logging at the next EOD snapshot (10:01 PM SAST).
+          </div>
+        )}
+      </div>
 
       <div style={styles.grid}>
         {sortedCategories.map((cat) => (
@@ -164,14 +257,14 @@ export default function ForexScorecardView() {
                 </div>
               </div>
             ) : (
-              /* RAW PAIR METRICS (COT & TECHNICALS) */
+              /* RAW PAIR METRICS (CAPITAL FLOWS, COT & TECHNICALS) */
               <div style={styles.metricList}>
                 {cat.baseMetrics.map((m) => (
                   <div key={m.name} style={styles.metricRow}>
                     <span style={styles.metricName}>{m.name}</span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                       <span style={{ color: '#CCCCCC', fontWeight: '600' }}>
-                        Act: {Number(m.actualValue).toFixed(2)}
+                        {formatRawValue(cat.category, m)}
                       </span>
                       <span style={{ ...styles.metricScore, color: getMetricColor(m.scoreDelta) }}>
                         {formatSigned(m.scoreDelta)}
@@ -201,6 +294,13 @@ const styles = {
   pillarRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
   pillarName: { fontSize: '1rem', fontWeight: '500', color: '#E4E4E7' },
   pillarScore: { fontSize: '1.125rem', fontWeight: '700' },
+  chartSection: { maxWidth: '1400px', margin: '0 auto 40px', backgroundColor: '#111111', borderRadius: '8px', padding: '25px', border: '1px solid #222222' },
+  chartHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', borderBottom: '2px solid #2563EB', paddingBottom: '15px', marginBottom: '15px' },
+  trackingNote: { fontSize: '0.8rem', color: '#888888' },
+  chartWrapper: { height: '350px', width: '100%', marginTop: '20px' },
+  emptyChart: { color: '#888888', textAlign: 'center', padding: '48px 20px', fontSize: '0.92rem' },
+  tooltip: { backgroundColor: '#000000', padding: '15px', border: '1px solid #222222', borderRadius: '6px', boxShadow: '0 4px 12px rgba(0,0,0,0.5)' },
+  tooltipLabel: { margin: '0 0 8px 0', color: '#888888', fontSize: '0.9rem', borderBottom: '1px solid #222222', paddingBottom: '4px' },
   grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '25px', maxWidth: '1400px', margin: '0 auto' },
   card: { backgroundColor: '#111111', borderRadius: '8px', padding: '25px', border: '1px solid #222222' },
   cardHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #2563EB', paddingBottom: '14px', marginBottom: '16px', gap: '12px' },

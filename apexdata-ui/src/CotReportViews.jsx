@@ -17,6 +17,7 @@ const BASE_URL = 'https://apexdata-production-dc24.up.railway.app'
 const SYMBOLS = [
   { code: 'DXY', label: 'DXY (US Dollar)' },
   { code: 'EUR', label: 'EUR (Euro FX)' },
+  { code: 'GBP', label: 'GBP (British Pound)' },
   { code: 'NAS100', label: 'NAS100 (Nasdaq 100)' },
   { code: 'US30', label: 'US30 (Dow Jones)' },
   { code: 'SPX', label: 'SPX (S&P 500)' },

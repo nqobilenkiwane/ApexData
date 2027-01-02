@@ -53,6 +53,31 @@ public class TechnicalService {
     }
 
     /**
+     * Fetches historical daily bars for British Pound benchmark (GBPUSD=X)
+     * and computes 200 SMA and 14 RSI natively via ta4j.
+     */
+    public AssetTechnicalData fetchGbpTechnicals() {
+        try {
+            return fetchSeriesAndCalculateMetrics("GBPUSD=X");
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to fetch GBP technicals from Yahoo Finance: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Generic Forex pair technicals fetcher (e.g., "EURGBP" -> "EURGBP=X").
+     */
+    public AssetTechnicalData fetchForexPairTechnicals(String pair) {
+        String normalized = pair.trim().toUpperCase();
+        String ticker = normalized.endsWith("=X") ? normalized : normalized + "=X";
+        try {
+            return fetchSeriesAndCalculateMetrics(ticker);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to fetch " + ticker + " technicals from Yahoo Finance: " + e.getMessage(), e);
+        }
+    }
+
+    /**
      * Fetches historical daily bars for COMEX Gold Futures (GC=F)
      * and computes 200 SMA and 14 RSI natively via ta4j.
      */
@@ -125,7 +150,7 @@ public class TechnicalService {
     }
 
     private AssetTechnicalData fetchSeriesAndCalculateMetrics(String ticker) throws Exception {
-        String url = "https://query1.finance.yahoo.com/v8/finance/chart/" + ticker + "?range=1y&interval=1d";
+        String url = "https://query1.finance.yahoo.com/v8/finance/chart/" + ticker + "?range=2y&interval=1d";
 
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
@@ -155,6 +180,10 @@ public class TechnicalService {
                 double close = closes.get(i).asDouble();
                 series.addBar(zdt, close, close, close, close, 0);
             }
+        }
+
+        if (series.isEmpty()) {
+            throw new RuntimeException("No valid daily bars returned from Yahoo Finance for " + ticker);
         }
 
         ClosePriceIndicator closePrice = new ClosePriceIndicator(series);

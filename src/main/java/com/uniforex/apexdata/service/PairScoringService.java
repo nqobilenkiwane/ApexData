@@ -8,6 +8,9 @@ import com.uniforex.apexdata.model.dto.DashboardSummaryResponse;
 import com.uniforex.apexdata.model.dto.PairScorecardResponse;
 import com.uniforex.apexdata.model.dto.PairScorecardResponse.CategoryComparison;
 import com.uniforex.apexdata.model.dto.PairScorecardResponse.PillarScore;
+import com.uniforex.apexdata.model.entity.HistoricalScoreEntity;
+import com.uniforex.apexdata.repository.HistoricalScoreRepository;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -26,8 +29,16 @@ public class PairScoringService {
 
     private final DashboardStateService stateService;
     private final CompositeScoringEngine scoringEngine;
+    private final HistoricalScoreRepository historicalScoreRepository;
 
-    public PairScoringService(DashboardStateService stateService, CompositeScoringEngine scoringEngine) {
+    private static final List<String> TRACKED_PAIRS = List.of(
+            "EURUSD",
+            "GBPUSD",
+            "EURGBP"
+    );
+
+    public PairScoringService(DashboardStateService stateService, CompositeScoringEngine scoringEngine, HistoricalScoreRepository historicalScoreRepository) {
+        this.historicalScoreRepository = historicalScoreRepository;
         this.stateService = stateService;
         this.scoringEngine = scoringEngine;
     }
@@ -152,9 +163,18 @@ public class PairScoringService {
                 cotQuoteMetrics
         ));
 
-        // 3. Technicals — Raw pair chart (EUR already pulls EURUSD=X)
-        int techScore = getCategoryScore(baseSummary, MetricCategory.TECHNICALS);
-        List<MarketMetric> techMetrics = filterMetrics(baseSummary, MetricCategory.TECHNICALS);
+        // 3. Technicals — Dedicated pair cache if present (e.g., EURGBP), otherwise base currency chart (EURUSD, GBPUSD)
+        MarketMetric dedicatedPairTech = stateService.getPairTechnicalMetric(pair);
+        int techScore;
+        List<MarketMetric> techMetrics;
+
+        if (dedicatedPairTech != null) {
+            techScore = dedicatedPairTech.scoreDelta();
+            techMetrics = List.of(dedicatedPairTech);
+        } else {
+            techScore = getCategoryScore(baseSummary, MetricCategory.TECHNICALS);
+            techMetrics = filterMetrics(baseSummary, MetricCategory.TECHNICALS);
+        }
 
         categories.add(new CategoryComparison(
                 MetricCategory.TECHNICALS,
@@ -200,6 +220,7 @@ public class PairScoringService {
         return switch (currency) {
             case "USD" -> stateService.getLatestSummary();
             case "EUR" -> stateService.getLatestEurSummary();
+            case "GBP" -> stateService.getLatestGbpSummary();
             default -> null;
         };
     }
@@ -214,5 +235,22 @@ public class PairScoringService {
         return summary.metrics().stream()
                 .filter(m -> m.category() == category)
                 .toList();
+    }
+
+    @Scheduled(cron = "0 1 22 * * *", zone = "Africa/Johannesburg")
+    public void captureDailyPairSnapshots() {
+        System.out.println("Executing Forex Pair EOD Snapshots at 10:01 PM SAST...");
+        for (String pair : TRACKED_PAIRS) {
+            PairScorecardResponse scorecard = getPairScorecard(pair);
+            if (scorecard != null) {
+                historicalScoreRepository.save(new HistoricalScoreEntity(
+                        pair,
+                        scorecard.totalScore(),
+                        scorecard.overallBias()
+                ));
+                System.out.println(pair + " EOD Snapshot saved: "
+                        + scorecard.totalScore() + " (" + scorecard.overallBias() + ")");
+            }
+        }
     }
 }
